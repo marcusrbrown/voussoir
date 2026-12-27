@@ -1,0 +1,9 @@
+.build/
+build/
+vendor/
+.DS_Store
+*.local
+.env
+.worktrees/
+.slim/
+.context/
