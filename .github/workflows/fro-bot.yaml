@@ -1,0 +1,297 @@
+---
+name: Fro Bot
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  issues:
+    types: [opened, edited]
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened, review_requested]
+  schedule:
+    # Daily oversight + autohealing pass at 03:30 UTC.
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: 'Custom prompt for the Fro Bot agent (leave empty to run the default daily oversight + autohealing pass)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# Key pull_request runs on the head SHA so each push gets its own slot;
+# other events keep their own keys (issue/PR number, a shared 'daily' slot
+# for schedule/dispatch) rather than collapsing onto the same group.
+concurrency:
+  group: >-
+    fro-bot-${{
+      (github.event_name == 'pull_request' && github.event.pull_request.head.sha) ||
+      github.event.issue.number ||
+      github.event.pull_request.number ||
+      ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'daily')
+      || github.run_id
+    }}
+  cancel-in-progress: false
+
+env:
+  PR_REVIEW_PROMPT: |
+    You are a skeptical reviewer for marcusrbrown/voussoir — Voussoir, a
+    small, open-source, Mac-native browser replacing Arc (Swift 6.2, SwiftPM,
+    a pinned prebuilt Chromium framework from crabrowser/cra). Read AGENTS.md
+    first: its Invariants section is the review contract. docs/decisions/
+    records the architecture choices. Prefer false positives over false
+    negatives for security and invariant violations. The project is
+    pre-release with no users: do not request migrations or compatibility
+    shims for unshipped formats.
+
+    Review the diff directly; do NOT invoke `ce:review` or any other `ce:*`
+    skill. This runner is Linux and cannot build or test Swift for macOS, so
+    do not try: the `check` job is the build and test evidence.
+
+    Scope, in priority order:
+    - Invariants (AGENTS.md): AppKit or engine code in VoussoirCore; engine
+      types used outside Page and Engine; any edit to the vendored
+      CraEngine.h not produced by scripts/update-engine.sh; accounts or
+      telemetry; an importer writing to the source browser; private browsing
+      data in tests or logs; code from GPL projects.
+    - Security: what web content can reach (popups, permissions, downloads,
+      link routing from other apps); weakened engine isolation; real logins
+      stored while the mock keychain is in use; an engine download that skips
+      SHA-256 verification; credentials or browsing data in logs.
+    - Correctness and edge cases in the changed code.
+    - Tests: changed behavior in VoussoirCore needs tests that exercise it;
+      engine behavior belongs in the engine check. If tests aren't needed,
+      say why.
+
+    Hard boundaries:
+    - Review only. Do NOT push commits, modify files, create branches, or
+      open PRs. Do NOT apply labels, assignments, or milestones.
+    - Use inline comments for file-specific findings; reserve the review
+      body for the structured summary.
+    - Do NOT speculate. If uncertain, state what evidence is missing.
+    - Skip formatting and style nits.
+
+    Output — include every heading exactly once, in this order, writing
+    "None" under any heading with no findings:
+    ## Verdict: [PASS | CONDITIONAL | REJECT]
+    CONDITIONAL = can merge after addressing the listed blocking issues.
+    ### Blocking issues
+    ### Non-blocking concerns
+    ### Missing tests
+    ### Risk assessment (LOW/MED/HIGH) + rationale
+
+  SCHEDULE_PROMPT: |
+    Run the daily Fro Bot pass for marcusrbrown/voussoir — Voussoir, a small,
+    open-source, Mac-native browser replacing Arc (Swift 6.2, SwiftPM, a
+    pinned prebuilt Chromium framework from crabrowser/cra). Read AGENTS.md
+    and docs/decisions/ first.
+
+    Detect and report; fix only what is safe, minimal and reversible. Perform
+    write actions serially, one branch at a time, and return to a clean
+    working tree between them. Before creating a PR or issue, reuse an open
+    Fro-Bot-authored one for the same root cause.
+
+    This runner is Linux: it cannot build or test Swift for macOS. A Swift or
+    script fix counts as verified only when the `check` job passes on its PR.
+
+    Only repair a PR branch authored by marcusrbrown, a collaborator with
+    write access, or renovate[bot], dependabot[bot] or fro-bot. Otherwise
+    skip it and record it under "Needs Human Attention".
+
+    CATEGORIES (work in order)
+
+    1. ERRORED PRs
+       For open PRs with failing CI whose head branch is in this repo: read
+       the failing logs, apply a focused fix, push to that PR branch, and
+       comment the root cause, fix and remaining risk. If the PR touches
+       .github/, automation prompts or scripts/, do not run anything from
+       that branch.
+
+    2. SECURITY
+       Review advisories and alerts for the pinned Actions and for Chromium
+       security fixes released since the pinned engine. If alert data is
+       unavailable to the token, say so; do not guess.
+
+    3. WORKFLOW INTEGRITY
+       Every third-party action is pinned to a full commit SHA with a version
+       comment; permissions are minimal; no workflow runs fork-controlled
+       code with secrets present; the required checks in .github/settings.yml
+       match job names.
+
+    4. ENGINE FRESHNESS (report-only)
+       Compare ENGINE_TAG in scripts/engine.env with the newest engine-*
+       release of crabrowser/cra, and its Chromium version with the current
+       Chrome stable for macOS. Do not change the pin: a new engine needs
+       scripts/update-engine.sh and scripts/engine-check.sh on a Mac.
+
+    HARD BOUNDARIES
+    - Never force-push, rewrite history, delete branches, merge, approve,
+      automerge, or close/reopen PRs. Never push to main.
+    - Never modify secrets, settings, environments, or branch protection.
+    - Never make checks pass by disabling tests or weakening a check.
+    - Never hand-edit Sources/CraEngine/include/CraEngine.h.
+    - Do not modify .github/workflows/ or prompts unless a failing run is a
+      genuine bug in that file; keep the change narrow and explain it.
+    - Never add accounts, telemetry, or dependencies.
+
+    AGENT NOTES
+    Do not create follow-up tasks addressed to a specific agent. Write
+    deferred work under "Needs Human Attention" so any agent can pick it up:
+    file paths, root cause, smallest safe fix, and how to verify.
+
+    REPORT TITLE RULE
+    A daily report title is a whole-title match for
+    "Daily Fro Bot Report — YYYY-MM-DD (UTC)": the em dash is literal and the
+    date is a real calendar date. Test every candidate title locally against
+    this anchored regex, which must match the entire title:
+    `^Daily Fro Bot Report — [0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) \(UTC\)$`
+    Prefix, substring, and fuzzy matching never qualify. A similar title that
+    fails the rule is never closed and never read as a report. Every selection
+    of a report issue also requires the author to be exactly `fro-bot`. Find
+    candidates with `gh issue list --state open --search "Daily Fro Bot Report
+    in:title" --json number,title,author`, then apply the title regex and the
+    author check locally; GitHub search is only a pre-filter.
+
+    OUTPUT — ONE PERPETUAL SUMMARY ISSUE
+    Creating, updating, and closing the daily report issue is authorized in
+    this run. Create an issue titled "Daily Fro Bot Report — YYYY-MM-DD (UTC)"
+    for today's UTC date. Only after it is created successfully, close every
+    older open report that passes the REPORT TITLE RULE with a one-line
+    comment linking the newest one. There must be exactly one open daily
+    report when the run finishes.
+
+    The full report lives in the issue body, never in a comment. Build the
+    body in a local file and write it once with `--body-file`. Never commit
+    the report or open a PR for it.
+
+    The issue body uses this structure (write "None" for empty sections and
+    "data unavailable" for inaccessible sources):
+    ## Daily Fro Bot Report — YYYY-MM-DD (UTC)
+    ### Run Summary
+    | Category | Status | Notes |
+    | --- | --- | --- |
+    | Errored PRs | ✅/⚠️/❌ | ... |
+    | Security | ✅/⚠️/❌ | ... |
+    | Workflow Integrity | ✅/⚠️/❌ | ... |
+    | Engine Freshness | ✅/⚠️/❌ | ... |
+    ### Errored PRs
+    ### Security
+    ### Workflow Integrity
+    ### Engine Freshness
+    ### Needs Human Attention
+
+jobs:
+  fro-bot:
+    name: Fro Bot
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    if: >-
+      (
+        github.event.pull_request == null ||
+        (
+          !github.event.pull_request.head.repo.fork &&
+          !endsWith(github.event.pull_request.user.login || '', '[bot]')
+        )
+      ) && (
+        (
+          github.event_name == 'issues' &&
+          !endsWith(github.event.issue.user.login || '', '[bot]') &&
+          (github.event.issue.user.login || '') != 'fro-bot' &&
+          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association || '')
+        ) ||
+        (
+          github.event_name == 'pull_request' &&
+          !endsWith(github.event.pull_request.user.login || '', '[bot]') &&
+          (github.event.pull_request.user.login || '') != 'fro-bot'
+        ) ||
+        github.event_name == 'schedule' ||
+        github.event_name == 'workflow_dispatch' ||
+        (
+          (github.event_name == 'issue_comment' ||
+           github.event_name == 'pull_request_review_comment') &&
+          contains(github.event.comment.body || '', '@fro-bot') &&
+          (github.event.comment.user.login || '') != 'fro-bot' &&
+          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association || '')
+        )
+      )
+    steps:
+      # A PR comment carries no head SHA. Resolve it for same-repository PRs
+      # only; it anchors the action's brokered push, the only way a comment
+      # reply can update the PR branch. Fork PRs resolve to empty and keep
+      # the default checkout.
+      - name: Resolve same-repo PR head
+        id: prehead
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          IS_PR_COMMENT: ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request != null }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          sha=""
+          if [ "${IS_PR_COMMENT}" = "true" ]; then
+            pr_json="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}")"
+            if [ "$(printf '%s' "${pr_json}" | jq -r '.head.repo.full_name // empty')" = "${REPO}" ]; then
+              sha="$(printf '%s' "${pr_json}" | jq -r '.head.sha // empty')"
+            fi
+          fi
+          echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          # Trust boundary: on pull_request this resolves to the PR merge ref
+          # (refs/pull/<n>/merge), and on a same-repository PR comment to the
+          # PR head resolved above, so the agent works on PR-controlled files
+          # in a job that holds FRO_BOT_PAT. That is accepted only because the
+          # job `if:` admits same-repository, non-bot authors or
+          # owner/member/collaborator commenters, who already hold write
+          # access. A fork PR comment resolves no head and checks out the
+          # workflow ref, which keeps fork-controlled code away from the token.
+          ref: ${{ steps.prehead.outputs.sha }}
+          token: ${{ secrets.FRO_BOT_PAT }}
+          # Required by the action: a persisted checkout credential would
+          # hand the agent the token it deliberately withholds.
+          persist-credentials: false
+
+      - name: Run Fro Bot
+        id: fro-bot-agent
+        uses: fro-bot/agent@944cf954ac2afa61c4d061a4aad41a6cb80f7129 # v0.133.2
+        env:
+          OPENCODE_PROMPT_ARTIFACT: 'true'
+          TASK_PROMPT: >-
+            ${{
+              (github.event_name == 'workflow_dispatch' && github.event.inputs.prompt)
+              || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && env.SCHEDULE_PROMPT)
+              || (github.event_name == 'pull_request' && env.PR_REVIEW_PROMPT)
+              || ''
+            }}
+        with:
+          github-token: ${{ secrets.FRO_BOT_PAT }}
+          trusted-head-sha: ${{ steps.prehead.outputs.sha }}
+          # Default brokered-push paths are src/, packages/*/src/ and docs/.
+          # .github and scripts/ stay out of reach.
+          brokered-push-extra-paths: Sources,Tests
+          auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
+          model: ${{ vars.FRO_BOT_MODEL }}
+          opencode-config: ${{ secrets.OPENCODE_CONFIG }}
+          prompt: ${{ env.TASK_PROMPT }}
+          # The schedule needs branch-pr so autohealing fixes can push PR
+          # branches; working-dir (what auto resolves to) forbids delivering code.
+          # It still never pushes to main. SCHEDULE_PROMPT keeps the daily report
+          # an issue under this mode.
+          output-mode: >-
+            ${{
+              (github.event_name == 'schedule' ||
+               (github.event_name == 'workflow_dispatch' && !github.event.inputs.prompt))
+              && 'branch-pr' || 'auto'
+            }}
