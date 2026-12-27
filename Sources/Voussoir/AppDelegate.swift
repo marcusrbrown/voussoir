@@ -4,6 +4,7 @@ import VoussoirCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let paths: AppPaths
+    let logins: LoginStorage
     private(set) var model: BrowserModel?
     private var controller: MainWindowController?
     /// Links that arrived before the engine was ready.
@@ -11,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static let arcDirectory = URL.applicationSupportDirectory.appending(path: "Arc", directoryHint: .isDirectory)
 
-    init(paths: AppPaths) { self.paths = paths }
+    init(paths: AppPaths, logins: LoginStorage) { (self.paths, self.logins) = (paths, logins) }
 
     var mainWindow: NSWindow? { controller?.window }
 
@@ -61,19 +62,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let found = result.summary
         let alert = NSAlert()
-        alert.messageText = "Import your Arc sidebar?"
-        alert.informativeText = """
-            Found \(found.spaces) Spaces, \(found.tabs) tabs and \(found.folders) folders. \
-            Arc's files are only read. Logins, passwords and history are not imported.
-            """
+        alert.messageText = "Import from Arc?"
+        alert.informativeText = "Found \(found.spaces) Spaces, \(found.tabs) tabs and \(found.folders) folders. Arc's files are only read."
         if !found.skipped.isEmpty {
             alert.informativeText += "\n\nCan't be imported: " + found.skipped.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" }.joined(separator: ", ")
         }
+        let withLogins = NSButton(checkboxWithTitle: "Bring logins, passwords, cards and history too", target: nil, action: nil)
+        if logins.usesKeychain {
+            alert.informativeText += """
+                \n\nFor logins, macOS asks to let Voussoir use “Arc Safe Storage”, and Voussoir then restarts. \
+                They replace the logins, history and site data these Spaces have in Voussoir.
+                """
+            withLogins.state = .on
+            alert.accessoryView = withLogins
+        } else {
+            alert.informativeText += "\n\nLogins stay behind: this copy of Voussoir is not signed, so it can't protect them."
+        }
         alert.addButton(withTitle: "Import")
         alert.addButton(withTitle: "Not Now")
-        alert.beginSheetModal(for: window) { response in
+        alert.beginSheetModal(for: window) { [self] response in
             guard response == .alertFirstButtonReturn else { return }
             Self.apply(result, from: Self.arcDirectory, to: model)
+            if logins.usesKeychain, withLogins.state == .on { importLogins(for: result.workspace, into: model) }
+        }
+    }
+
+    /// Brings each imported space's profile over from Arc, then restarts to put them in place.
+    private func importLogins(for imported: Workspace, into model: BrowserModel) {
+        let title = "Your logins were not imported"
+        let userData = Self.arcDirectory.appending(path: "User Data", directoryHint: .isDirectory)
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: "company.thebrowser.Browser").isEmpty else {
+            return report(title, "Quit Arc first, then choose Import from Arc again.")
+        }
+        // A newer Chromium's files may not open in an older one.
+        let version = (try? String(contentsOf: userData.appending(path: "Last Version"), encoding: .utf8)) ?? ""
+        guard version.compare(CraEngineRuntime.chromiumVersion(), options: .numeric) != .orderedDescending else {
+            return report(title, "Arc has a newer Chromium (\(version)) than Voussoir (\(CraEngineRuntime.chromiumVersion())).")
+        }
+        let profiles = Dictionary(imported.spaces.compactMap { space in
+            model.workspace.space(space.id).map { (space.profileID, $0.profileID) }
+        }, uniquingKeysWith: { first, _ in first })
+        Task { [logins] in
+            do {
+                try await Task.detached { try logins.stageImport(from: userData, profiles: profiles, key: LoginKey(secret: LoginSecret.arc())) }.value
+            } catch { return report(title, error.localizedDescription) }
+            model.save()
+            Engine.relaunch()
         }
     }
 

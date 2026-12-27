@@ -5,12 +5,14 @@ import VoussoirCore
 
 /// What scripts/check-app.sh asks for. In the environment, because AppKit and Chromium both open loose arguments as links.
 struct CheckRequest {
-    enum Kind: String { case engine, ui, blocker }
+    enum Kind: String { case engine, ui, blocker, loginSource = "login-source", logins }
     let kind: Kind
     /// Where scripts/check-server.py answers.
     let origin: String
     /// For pictures; also holds the test extension.
     let folder: URL
+    /// The data folder the login-source check left behind, for the logins check.
+    let source: URL
 
     init?(environment: [String: String] = ProcessInfo.processInfo.environment) {
         guard let kind = environment["VOUSSOIR_CHECK"].flatMap(Kind.init), let origin = environment["VOUSSOIR_CHECK_ORIGIN"],
@@ -18,6 +20,7 @@ struct CheckRequest {
         self.kind = kind
         self.origin = origin
         self.folder = URL(fileURLWithPath: folder, isDirectory: true)
+        source = URL(fileURLWithPath: environment["VOUSSOIR_CHECK_SOURCE"] ?? folder, isDirectory: true)
     }
 }
 

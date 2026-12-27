@@ -10,21 +10,32 @@ for descriptor in [Int32(3), 4] where descriptor != null && fcntl(descriptor, F_
 }
 setvbuf(stdout, nil, _IOLBF, 0)
 let paths = try AppPaths().prepared()
-let app = VoussoirApplication.shared
-let delegate = AppDelegate(paths: paths)
-app.delegate = delegate
-
 #if DEBUG
 let request = CheckRequest()
 let extensions = request?.kind == .ui ? [request!.folder.appending(path: "extension")] : []
+let mayUseKeychain = Engine.isSignedByTeam && request?.kind != .loginSource
 #else
 let extensions: [URL] = []
+let mayUseKeychain = Engine.isSignedByTeam
 #endif
 
-let ran = Engine.run(paths: paths, extensions: extensions) {
+let logins = LoginStorage(paths: paths)
+do {
+    try logins.prepare(mayUseKeychain: mayUseKeychain)
+    #if DEBUG
+    if request?.kind == .logins { try LoginCheck.importSource(request!, into: logins) }
+    #endif
+} catch { NSLog("Voussoir: could not prepare the saved logins: \(error.localizedDescription)") }
+
+let app = VoussoirApplication.shared
+let delegate = AppDelegate(paths: paths, logins: logins)
+app.delegate = delegate
+
+let ran = Engine.run(paths: paths, useKeychain: logins.usesKeychain, extensions: extensions) {
     #if DEBUG
     switch request?.kind {
     case .engine: return EngineCheck.start(origin: request!.origin, paths: paths)
+    case .loginSource, .logins: return LoginCheck.start(request!, paths: paths, logins: logins)
     case .ui, .blocker:
         try! UICheck.prepare(paths, origin: request!.origin)
         delegate.start(inBackground: true)
