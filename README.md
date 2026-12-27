@@ -5,21 +5,22 @@ A small, open-source, Mac-native browser to replace Arc.
 > [!WARNING]
 > Early development. There are no releases and it is not ready for daily use. Development builds use Chromium's mock keychain, so saved cookies and passwords are not protected by the macOS Keychain. Don't sign in with real accounts or import real logins.
 
-## What it's for
+## What works
 
-- Spaces and profiles
-- Favorites, pinned tabs and folders
-- Today tabs that archive themselves
-- Command bar
-- A little window for links from other apps, and link routing
-- Split view
-- Ad blocking
-- Chrome extensions
-- Import from Arc
+- Spaces, each with its own profile (logins, cookies, extensions), color and icon
+- Favorites, pinned tabs, nested folders, and Today tabs that archive themselves after 12 hours
+- A command bar for addresses, searches, open tabs and the archive
+- Split view with resizable panes
+- A little window for links from other apps, and rules that send links to a space
+- Chrome extensions, Manifest V2 included, with toolbar buttons
+- Ad blocking with uBlock Origin
+- Import of Arc's spaces, tabs, folders, splits, favorites, link rules and site icons
 
-These are the goals, not a list of what works today.
+Not yet: logins and history from Arc, Touch ID passkeys, DRM streaming, private windows, automatic updates, the local API. [The roadmap](docs/roadmap.md) has the order.
 
-No account and no telemetry. [Mothership](https://github.com/marcusrbrown/mothership) and [Panthea](https://github.com/marcusrbrown/panthea) will control it through a local API; it is not embedded in them.
+No account and no telemetry. On its own, Voussoir contacts GitHub for uBlock Origin (unless ad blocking is off) and the Chromium services that update extensions, certificate lists and Safe Browsing lists.
+
+[Mothership](https://github.com/marcusrbrown/mothership) and [Panthea](https://github.com/marcusrbrown/panthea) will control it through a local API; it is not embedded in them.
 
 ## Building
 
@@ -34,7 +35,7 @@ The first build downloads the pinned engine into `vendor/engine` and checks its 
 
 ```sh
 scripts/test.sh                 # unit tests (after the engine is downloaded)
-scripts/check-app.sh         # what the built app's engine can do
+scripts/check-app.sh            # drives the built debug app; pictures go to build/check
 ```
 
 Data lives in `~/Library/Application Support/Voussoir`. Set `VOUSSOIR_DATA_DIR` to move all of it.

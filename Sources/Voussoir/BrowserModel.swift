@@ -18,6 +18,7 @@ final class BrowserModel {
     var renaming: UUID?
 
     let favicons: FaviconStore
+    let extensions: Extensions
     @ObservationIgnored private let paths: AppPaths
     @ObservationIgnored private let file: WorkspaceFile
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
@@ -29,6 +30,7 @@ final class BrowserModel {
         self.workspace = workspace
         self.paths = paths
         file = WorkspaceFile(url: paths.workspace)
+        extensions = Extensions(paths: paths, blocksAds: workspace.blocksAds)
         favicons = FaviconStore(folder: paths.root.appending(path: "Favicons", directoryHint: .isDirectory))
         reconcile()
         archiver = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
@@ -187,12 +189,19 @@ final class BrowserModel {
     func importWorkspace(_ imported: Workspace) {
         edit { w in
             if w.isUntouched {
+                let blocksAds = w.blocksAds
                 w = imported
+                w.blocksAds = blocksAds
                 w.freshenToday()
             } else {
                 w.merge(imported)
             }
         }
+    }
+
+    func setBlocksAds(_ on: Bool) {
+        edit { $0.blocksAds = on }
+        extensions.setBlocksAds(on)
     }
 
     // MARK: Links from outside

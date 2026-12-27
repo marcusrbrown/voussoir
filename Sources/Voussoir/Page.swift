@@ -20,7 +20,7 @@ final class Page: NSObject {
     let profileID: String
     @ObservationIgnored private(set) var browser: CraBrowser!
     @ObservationIgnored private var findSession = UUID()
-    @ObservationIgnored private var devTools: NSWindow?
+    @ObservationIgnored private var devToolsWindow: NSWindow?
     @ObservationIgnored weak var delegate: PageDelegate?
 
     /// `profile` is the absolute path of a Chromium profile folder; nil is the default profile.
@@ -48,7 +48,7 @@ final class Page: NSObject {
     func leaveFullscreen() { browser.exitFullscreen() }
 
     func close() {
-        devTools?.close()
+        devToolsWindow?.close()
         browser.close()
     }
 
@@ -68,20 +68,29 @@ final class Page: NSObject {
         browser.stopFinding(false)
     }
 
+    /// The page's ID in the DevTools protocol.
+    func targetID() async throws -> String? {
+        (try await devTools("Target.getTargetInfo", [:])["targetInfo"] as? [String: Any])?["targetId"] as? String
+    }
+
     /// Evaluates an expression in the page and returns its JSON-compatible value.
     func evaluate(_ expression: String, asUser: Bool = false) async throws -> Any? {
-        let params = try JSONSerialization.data(withJSONObject: [
+        let object = try await devTools("Runtime.evaluate", [
             "expression": expression, "returnByValue": true, "awaitPromise": true, "userGesture": asUser,
         ])
+        if let details = object["exceptionDetails"] { throw PageError.evaluation("\(details)") }
+        return (object["result"] as? [String: Any])?["value"]
+    }
+
+    private func devTools(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
+        let params = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
         let json: String = try await withCheckedThrowingContinuation { continuation in
-            browser.sendDevToolsMethod("Runtime.evaluate", params: String(decoding: params, as: UTF8.self)) { result, error in
+            browser.sendDevToolsMethod(method, params: params) { result, error in
                 if let result { continuation.resume(returning: result) }
                 else { continuation.resume(throwing: PageError.evaluation(error ?? "no result")) }
             }
         }
-        let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
-        if let details = object?["exceptionDetails"] { throw PageError.evaluation("\(details)") }
-        return (object?["result"] as? [String: Any])?["value"]
+        return try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] ?? [:]
     }
 }
 
@@ -188,7 +197,7 @@ extension Page: CraBrowserDelegate {
     func devToolsHostView(for browser: CraBrowser) -> NSView? { nil }
 
     func browser(_ browser: CraBrowser, didCreateDevToolsView view: NSView) {
-        let window = devTools ?? NSWindow(
+        let window = devToolsWindow ?? NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -199,13 +208,13 @@ extension Page: CraBrowserDelegate {
         window.contentView!.addSubview(view)
         window.center()
         window.makeKeyAndOrderFront(nil)
-        devTools = window
+        devToolsWindow = window
     }
 
     func browserDidCloseDevTools(_ browser: CraBrowser) {
-        devTools?.delegate = nil
-        devTools?.close()
-        devTools = nil
+        devToolsWindow?.delegate = nil
+        devToolsWindow?.close()
+        devToolsWindow = nil
     }
 
     func browser(_ browser: CraBrowser, didChangeStatusMessage message: String) {}

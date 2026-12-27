@@ -3,14 +3,26 @@ import AppKit
 import CraEngine
 import VoussoirCore
 
-/// `Voussoir --engine-check <origin>`: proves the pinned engine works under this app's own identity, then quits.
-/// scripts/check-app.sh serves the origin and reads the results.
-enum EngineCheck {
-    static func origin(in arguments: [String]) -> String? {
-        guard let flag = arguments.firstIndex(of: "--engine-check"), arguments.indices.contains(flag + 1) else { return nil }
-        return arguments[flag + 1]
-    }
+/// What scripts/check-app.sh asks for. In the environment, because AppKit and Chromium both open loose arguments as links.
+struct CheckRequest {
+    enum Kind: String { case engine, ui, blocker }
+    let kind: Kind
+    /// Where scripts/check-server.py answers.
+    let origin: String
+    /// For pictures; also holds the test extension.
+    let folder: URL
 
+    init?(environment: [String: String] = ProcessInfo.processInfo.environment) {
+        guard let kind = environment["VOUSSOIR_CHECK"].flatMap(Kind.init), let origin = environment["VOUSSOIR_CHECK_ORIGIN"],
+              let folder = environment["VOUSSOIR_CHECK_FOLDER"] else { return nil }
+        self.kind = kind
+        self.origin = origin
+        self.folder = URL(fileURLWithPath: folder, isDirectory: true)
+    }
+}
+
+/// Proves the pinned engine works under this app's own identity, then quits.
+enum EngineCheck {
     private static var window: NSWindow?
 
     static func start(origin: String, paths: AppPaths) {

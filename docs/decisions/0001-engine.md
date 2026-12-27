@@ -29,6 +29,8 @@ Use Cra's prebuilt Chromium framework: Chrome's own framework plus an embedding 
 - Upstream publishes no build attestation. The pinned SHA-256 guarantees the download does not change, not how it was built.
 - The interface is Cra's internal one and can change on any update. An update is a reviewed change that must pass the engine check.
 - Upstream's `engine-*` tags mark its `main` at publishing time, before the matching source change merges, so a tag's own header can be older than its engine. `scripts/update-engine.sh` takes the header from the commit that moves upstream's own pin to that release.
+- The engine keeps Manifest V2 extensions running, which Chrome removed, so the full uBlock Origin works.
+- It includes H.264 and AAC, and Widevine at the level that needs no certification. The large streaming services ask for more, so they need another path.
 - The fallback is CEF behind the same `Page` type.
 
 ## Evidence/links

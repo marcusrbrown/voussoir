@@ -8,9 +8,12 @@ public struct Workspace: Codable, Equatable, Sendable {
     public var archive: [ArchivedTab]
     /// Rules for links opened from other apps, first match wins.
     public var routes: [LinkRoute]
+    /// uBlock Origin is installed and on in every profile.
+    public var blocksAds: Bool
 
     public init(
-        profiles: [Profile], spaces: [Space], activeSpaceID: Space.ID, archive: [ArchivedTab] = [], routes: [LinkRoute] = []
+        profiles: [Profile], spaces: [Space], activeSpaceID: Space.ID, archive: [ArchivedTab] = [], routes: [LinkRoute] = [],
+        blocksAds: Bool = true
     ) {
         precondition(!profiles.isEmpty && spaces.contains { $0.id == activeSpaceID })
         self.profiles = profiles
@@ -18,6 +21,7 @@ public struct Workspace: Codable, Equatable, Sendable {
         self.activeSpaceID = activeSpaceID
         self.archive = archive
         self.routes = routes
+        self.blocksAds = blocksAds
     }
 
     /// A first launch: one profile and one space.

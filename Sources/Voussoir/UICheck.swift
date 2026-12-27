@@ -2,14 +2,9 @@
 import AppKit
 import VoussoirCore
 
-/// `Voussoir --ui-check <origin> <folder>`: drives the real window through its main flows on made-up tabs, checks each
-/// one, and leaves pictures in the folder. The app draws the pictures itself, so no screen recording permission is needed.
+/// Drives the real window through its main flows on made-up tabs, checks each
+/// one, and leaves pictures in the folder. scripts/check-app.sh runs it with VOUSSOIR_CHECK=ui. The app draws the pictures itself, so no screen recording permission is needed.
 enum UICheck {
-    static func arguments(in arguments: [String]) -> (origin: String, folder: URL)? {
-        guard let flag = arguments.firstIndex(of: "--ui-check"), arguments.indices.contains(flag + 2) else { return nil }
-        return (arguments[flag + 1], URL(fileURLWithPath: arguments[flag + 2], isDirectory: true))
-    }
-
     private static func fixture(_ origin: String) -> Workspace {
         func tab(_ name: String, pinned: Bool = false) -> Tab {
             Tab(title: name, url: "\(origin)/\(name)", home: pinned ? "\(origin)/\(name)" : nil)
@@ -25,7 +20,7 @@ enum UICheck {
         let home = Space(name: "Home", icon: .symbol("house"), color: ThemeColor(red: 0.2, green: 0.9, blue: 0.58), profileID: "Profile 1")
         return Workspace(
             profiles: [Profile(id: "Default", name: "Me", favorites: [tab("calendar", pinned: true)]), Profile(id: "Profile 1", name: "Job")],
-            spaces: [work, home], activeSpaceID: work.id, routes: [LinkRoute(match: .contains("routed"), spaceID: home.id)])
+            spaces: [work, home], activeSpaceID: work.id, routes: [LinkRoute(match: .contains("routed"), spaceID: home.id)], blocksAds: false)
     }
 
     static func prepare(_ paths: AppPaths, origin: String) throws { try WorkspaceFile(url: paths.workspace).save(fixture(origin)) }
@@ -73,6 +68,23 @@ enum UICheck {
             for pane in panes { check("pane \(pane.url.suffix(5)) paints", await painted(pane)) }
             await picture("4-split")
 
+            // Shortcuts, as the menu bar gets them.
+            let arrow = { (key: Int) in String(UnicodeScalar(key)!) }
+            press("t")
+            check("⌘T opens the command bar", model.commandBar == .newTab)
+            press("w")
+            check("⌘W closes it and leaves the tab", model.commandBar == nil && model.selectedTab?.id == id("Page left"), model.selectedTab?.title)
+            press(arrow(NSDownArrowFunctionKey), [.command, .option])
+            check("⌥⌘↓ goes to the next tab", model.selectedTab?.title == "Page right", model.selectedTab?.title)
+            press("2", .control)
+            check("⌃2 goes to the second space", model.workspace.activeSpace.name == "Home", model.workspace.activeSpace.name)
+            press(arrow(NSLeftArrowFunctionKey), [.command, .option])
+            check("⌥⌘← goes back", model.workspace.activeSpace.name == "Work", model.workspace.activeSpace.name)
+            press("s")
+            check("⌘S hides the sidebar", !model.isSidebarVisible)
+            press("s")
+            model.select(id("Page left"))
+
             model.isFinding = true
             model.currentPage?.find("page", isNewSearch: true)
             check("find counts matches", await until { model.currentPage?.findResult?.count == 2 }, model.currentPage?.findResult as Any)
@@ -98,6 +110,7 @@ enum UICheck {
             let little = LittleWindowController.latest
             check("which paints", await painted(little?.currentPage))
             let kept = little?.currentPage
+            let littleWindow = little?.window
             little?.adopt()
             check("and can become a tab without reloading", model.currentPage === kept && model.selectedTab?.title == "Page other", model.selectedTab?.title)
 
@@ -105,6 +118,30 @@ enum UICheck {
             check("a popup opens as a tab", await until { model.selectedTab?.title == "Page popup" }, model.selectedTab?.title)
             _ = try? await model.currentPage?.evaluate("window.close(); 0")
             check("a page can close its own tab", await until { model.selectedTab?.title != "Page popup" })
+
+            model.open("\(origin)/extended")
+            _ = await painted(model.currentPage)
+            let ran = try? await model.currentPage?.evaluate("document.documentElement.dataset.extension") as? String
+            check("an extension's script runs in pages", ran == "ran", ran)
+            let button = model.extensions.installed["Profile 1"]?.first { $0.name == "Check" }
+            check("the extension is listed with its button", button?.hasAction == true, model.extensions.installed)
+            if let button, let page = model.currentPage {
+                let anchor = app.mainWindow!.convertPoint(toScreen: NSPoint(x: 100, y: 700))
+                do { try await model.extensions.press(button.id, on: page, anchor: anchor) } catch { check("its button works", false, error) }
+                var opened: String?
+                for _ in 0..<50 where opened == nil {
+                    opened = try? await page.evaluate("document.documentElement.dataset.popup ?? null") as? String
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                check("its button opens its popup for this page", opened == "opened", opened)
+                // macOS shows no popup for a window on another desktop.
+                if app.mainWindow!.isOnActiveSpace {
+                    let popup = NSApp.windows.first { $0.isVisible && abs($0.frame.minX - anchor.x) < 1 && abs($0.frame.maxY - anchor.y) < 1 }
+                    check("the popup hangs from the button", popup != nil, NSApp.windows.filter(\.isVisible).map { "\($0.className) \($0.title) \($0.frame)" })
+                } else {
+                    print("SKIP the popup hangs from the button: the window is on another desktop")
+                }
+            }
 
             let arc = folder.appending(path: "arc", directoryHint: .isDirectory)
             do {
@@ -115,14 +152,65 @@ enum UICheck {
                 check("with its icons", model.favicons.icon(for: "https://arc.example/") != nil)
             } catch { check("an Arc import works", false, error) }
 
+            check("the little window is gone", littleWindow?.isVisible == false)
+
             model.save()
             let saved = try? WorkspaceFile(url: app.paths.workspace).load()
             check("the workspace is saved", saved == .workspace(model.workspace))
             print("DONE failures=\(failures)")
             Engine.quit()
         }
+        limit()
+    }
+
+    /// Installs the real uBlock Origin from its GitHub releases, then asks for an address every list blocks.
+    static func runBlocker(model: BrowserModel, origin: String) {
         Task {
-            try await Task.sleep(for: .seconds(45))
+            var failures = 0
+            @MainActor func check(_ name: String, _ passed: Bool, _ detail: Any?) {
+                if !passed { failures += 1 }
+                print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "")")")
+            }
+            model.open("\(origin)/ads")
+            _ = await until { model.selectedTab?.title == "Page ads" }
+            let request = "fetch('https://ads.pubmatic.com/AdServer/js/pwt.js?' + Math.random(), {mode: 'no-cors'}).then(() => 'loaded', () => 'blocked')"
+            let before = try? await model.currentPage?.evaluate(request) as? String
+            check("an ad server answers without a blocker", before == "loaded", before)
+
+            model.setBlocksAds(true)
+            let installed = await until(seconds: 60) {
+                model.extensions.installed["Default"]?.contains { $0.id == UBlockOrigin.extensionID && $0.isEnabled } == true
+            }
+            check("uBlock Origin is installed and on", installed, model.extensions.blockerProblem)
+            var after: String?
+            // Pages opened before it was there are not watched, and its filter lists take a moment to load.
+            model.open("\(origin)/after")
+            _ = await until { model.selectedTab?.title == "Page after" }
+            for _ in 0..<60 where after != "blocked" {
+                after = try? await model.currentPage?.evaluate(request) as? String
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            check("an ad server is blocked", after == "blocked", after)
+
+            model.setBlocksAds(false)
+            let off = await until { model.extensions.installed["Default"]?.first { $0.id == UBlockOrigin.extensionID }?.isEnabled == false }
+            check("the switch turns it off", off, nil)
+            print("DONE failures=\(failures)")
+            Engine.quit()
+        }
+        limit()
+    }
+
+    private static func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = .command) {
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
+            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)!
+        _ = NSApp.mainMenu!.performKeyEquivalent(with: event)
+    }
+
+    private static func limit() {
+        Task {
+            try await Task.sleep(for: .seconds(110))
             print("FAIL stuck")
             exit(1)
         }
@@ -149,8 +237,8 @@ enum UICheck {
             .write(to: icons.appending(path: "f466d5f887237cf1b86100a1e16b7c4e"))
     }
 
-    private static func until(_ condition: @MainActor () -> Bool) async -> Bool {
-        for _ in 0..<100 {
+    private static func until(seconds: Int = 5, _ condition: @MainActor () -> Bool) async -> Bool {
+        for _ in 0..<(seconds * 20) {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(50))
         }

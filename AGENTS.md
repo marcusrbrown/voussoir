@@ -2,12 +2,13 @@
 
 ## Read first
 
-[README.md](README.md) for what this is, and the ADRs in [docs/decisions](docs/decisions) for architecture choices.
+[README.md](README.md) for what this is, [docs/roadmap.md](docs/roadmap.md) for what comes next, and the ADRs in [docs/decisions](docs/decisions) for architecture choices.
 
 ## Invariants
 
 - `VoussoirCore` has no AppKit and no engine.
-- Only `Page` and `Engine` touch engine types on the app's behalf. `EngineCheck` may read engine values to verify them.
+- `Page` is the only type that holds an engine browser. `Engine`, `Extensions` and `AppDelegate` call the engine's runtime; views and `BrowserModel` do not.
+- Every change to the workspace goes through `BrowserModel.edit`, which keeps pages and the saved file in step.
 - The vendored `CraEngine.h` stays byte-identical to upstream. It changes only through `scripts/update-engine.sh`.
 - No account, no telemetry.
 - Importers never write to the source browser.
@@ -19,7 +20,8 @@
 ```text
 Sources/
   VoussoirCore/   Models, importers, decisions
-  Voussoir/       The app; Page.swift wraps an engine browser, Engine.swift starts and stops Chromium
+  Voussoir/       The app; Page.swift wraps an engine browser, Engine.swift starts and stops Chromium,
+                  BrowserModel.swift ties tabs to pages, UICheck.swift and EngineCheck.swift are debug-only checks
   CraEngine/      Vendored engine header
 Tests/            Unit tests for VoussoirCore
 scripts/          Build, test, engine pin
@@ -43,9 +45,10 @@ open build/Voussoir.app
 
 - `scripts/build-app.sh debug`
 - `scripts/test.sh`
-- `scripts/check-app.sh` (opens the built app on a throwaway profile; required for engine, `Page` or `Engine` changes)
+- `scripts/check-app.sh` drives the built debug app on a throwaway profile, behind other windows, and leaves pictures in `build/check`. Look at them after a UI change. The app draws them itself: never use `screencapture`, which asks the user for permission.
+- `scripts/check-app.sh --network` also installs the real uBlock Origin; run it for extension changes.
 
-A successful build is not proof that the engine works.
+A successful build is not proof that the engine works. The checks do not cover real mouse and keyboard input, or extension popups when the window is on another desktop.
 
 ## Fro Bot
 

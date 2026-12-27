@@ -56,6 +56,7 @@ private struct Toolbar: View {
     var body: some View {
         HStack(spacing: 2) {
             Spacer()
+            ExtensionsButton(model: model)
             IconButton("sidebar.left", help: "Hide Sidebar (⌘S)") { model.isSidebarVisible = false }
             IconButton("arrow.left", help: "Back (⌘[)") { model.currentPage?.goBack() }
                 .disabled(model.currentPage?.canGoBack != true)
@@ -70,6 +71,66 @@ private struct Toolbar: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 44)
+    }
+}
+
+private struct ExtensionsButton: View {
+    let model: BrowserModel
+    @State private var isShowing = false
+    @State private var frame = CGRect.zero
+
+    var body: some View {
+        IconButton("puzzlepiece.extension", help: "Extensions") { isShowing = true }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            .popover(isPresented: $isShowing) { list }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(model.extensions.installed[model.workspace.activeSpace.profileID, default: []].filter(\.isEnabled)) { item in
+                Button { press(item) } label: {
+                    HStack(spacing: 8) {
+                        if let icon = item.icon.flatMap(NSImage.init(contentsOf:)) {
+                            Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+                        } else {
+                            Image(systemName: "puzzlepiece.extension").frame(width: 18)
+                        }
+                        Text(item.name).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: 28)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(!item.hasAction || model.currentPage == nil)
+            }
+            Divider().padding(.vertical, 4)
+            Toggle("Block ads with uBlock Origin", isOn: Binding { model.workspace.blocksAds } set: { model.setBlocksAds($0) })
+            if let problem = model.extensions.blockerProblem, model.workspace.blocksAds {
+                Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            Button("Manage Extensions") { open("chrome://extensions") }.buttonStyle(.link)
+            Button("Chrome Web Store") { open("https://chromewebstore.google.com/category/extensions") }.buttonStyle(.link)
+        }
+        .padding(12)
+        .frame(width: 260, alignment: .leading)
+    }
+
+    private func open(_ url: String) {
+        isShowing = false
+        model.open(url)
+    }
+
+    private func press(_ item: InstalledExtension) {
+        isShowing = false
+        guard let page = model.currentPage, let window = page.view.window, let content = window.contentView else { return }
+        // SwiftUI's global space starts at the top left of the window's content.
+        let anchor = window.convertPoint(toScreen: NSPoint(x: frame.minX, y: content.bounds.height - frame.maxY - 4))
+        Task {
+            do { try await model.extensions.press(item.id, on: page, anchor: anchor) } catch {
+                NSLog("Voussoir: %@'s button did not work: %@", item.name, "\(error)")
+            }
+        }
     }
 }
 

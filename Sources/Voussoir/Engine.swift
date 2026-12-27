@@ -11,8 +11,12 @@ final class VoussoirApplication: CraApplication {}
 enum Engine {
     /// Starts Chromium and blocks until quit. `onReady` runs once pages can be made.
     /// Returns false when Chromium did not start, which includes another running copy holding the same data folder.
-    static func run(paths: AppPaths, onReady: @escaping () -> Void) -> Bool {
+    /// `extensions` are unpacked extension folders to load in every profile.
+    static func run(paths: AppPaths, extensions: [URL] = [], onReady: @escaping () -> Void) -> Bool {
         keepChromeAppControllerOut()
+        if !extensions.isEmpty {
+            CraEngineRuntime.setExtensionPaths(extensions.map(\.path), profiles: extensions.map { _ in "*" }.joined(separator: ","))
+        }
         let started = CraEngineRuntime.initialize(
             withCachePath: paths.engine.path,
             userAgentProduct: "",

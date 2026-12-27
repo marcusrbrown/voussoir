@@ -66,6 +66,8 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        // The engine keeps a hidden window attached to ours. Showing it again would bring this one back.
+        window?.childWindows?.forEach { window?.removeChildWindow($0) }
         if !isAdopted { page.close() }
         Self.open.remove(self)
     }
