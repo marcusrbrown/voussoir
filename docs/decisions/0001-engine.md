@@ -25,7 +25,7 @@ Use Cra's prebuilt Chromium framework: Chrome's own framework plus an embedding 
 ## Consequences
 
 - The published framework has Cra's identity compiled in: the team ID and bundle ID of the Touch ID passkey keychain group, and the `Cra Safe Storage` keychain item name. Touch ID passkeys and any public release therefore need an engine built from Cra's `scripts/build-chromium.sh` with Voussoir's branding (about 45 GB of disk for one CPU, several hours).
-- Until then, development builds use Chromium's mock keychain. **Saved cookies and passwords are not protected by the macOS Keychain.** Do not import real logins before this is settled.
+- A build signed with a certificate uses the Keychain, under Cra's item name. An ad hoc build uses Chromium's mock keychain, because macOS would ask for access after every build: **it does not protect saved cookies and passwords.**
 - Upstream publishes no build attestation. The pinned SHA-256 guarantees the download does not change, not how it was built.
 - The interface is Cra's internal one and can change on any update. An update is a reviewed change that must pass the engine check.
 - Upstream's `engine-*` tags mark its `main` at publishing time, before the matching source change merges, so a tag's own header can be older than its engine. `scripts/update-engine.sh` takes the header from the commit that moves upstream's own pin to that release.

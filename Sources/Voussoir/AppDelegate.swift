@@ -100,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return report(title, "Arc has a newer Chromium (\(version)) than Voussoir (\(CraEngineRuntime.chromiumVersion())).")
         }
         let profiles = Dictionary(imported.spaces.compactMap { space in
-            model.workspace.space(space.id).map { (space.profileID, $0.profileID) }
+            model.workspace.space(space.id).map { ($0.profileID, space.profileID) }
         }, uniquingKeysWith: { first, _ in first })
         Task { [logins] in
             do {

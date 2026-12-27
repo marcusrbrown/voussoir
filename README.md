@@ -3,7 +3,7 @@
 A small, open-source, Mac-native browser to replace Arc.
 
 > [!WARNING]
-> Early development. There are no releases and it is not ready for daily use. Development builds use Chromium's mock keychain, so saved cookies and passwords are not protected by the macOS Keychain. Don't sign in with real accounts or import real logins.
+> Early development. There are no releases and it is not ready for daily use. A build protects saved cookies and passwords with the macOS Keychain only when it is signed with a certificate, which `scripts/build-app.sh` does when this Mac has an Apple Development one (a free Apple account in Xcode is enough). Don't sign in to real accounts in an unsigned build.
 
 ## What works
 

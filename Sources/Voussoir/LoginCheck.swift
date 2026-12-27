@@ -8,7 +8,7 @@ import VoussoirCore
 enum LoginCheck {
     static func importSource(_ request: CheckRequest, into logins: LoginStorage) throws {
         let source = AppPaths(root: request.source).engine
-        try logins.stageImport(from: source, profiles: ["Default": "Profile 1"], key: .mock)
+        try logins.stageImport(from: source, profiles: ["Profile 1": "Default"], key: .mock)
         try logins.prepare(mayUseKeychain: false)
     }
 

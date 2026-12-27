@@ -16,6 +16,8 @@ public struct LoginStorage: Sendable {
 
     /// Present once this data folder is encrypted with the Keychain's secret.
     private var marker: URL { paths.root.appending(path: "uses-keychain") }
+    /// The move to the Keychain's secret, until every file is in place. Only means something once the marker is there.
+    var migration: URL { paths.root.appending(path: "Moving to the Keychain", directoryHint: .isDirectory) }
     /// Complete and already encrypted for Voussoir. The next launch puts it in place.
     private var waiting: URL { paths.root.appending(path: "Waiting import", directoryHint: .isDirectory) }
     /// What the last import replaced.
@@ -27,34 +29,39 @@ public struct LoginStorage: Sendable {
     /// `mayUseKeychain`. Once there it stays: Chromium drops logins it can't read.
     public func prepare(mayUseKeychain: Bool, secret: () throws -> String = LoginSecret.own) throws {
         guard !isInUse else { return }
-        try finishImport(keepingOld: true)
+        // Cut short before the marker, the originals are untouched: start over. After it, finish.
+        if usesKeychain { try putInPlace(migration, keepingOld: false) } else { try remove(migration) }
+        try putInPlace(waiting, keepingOld: true)
         guard mayUseKeychain, !usesKeychain else { return }
-        let key = LoginKey(secret: try secret())
-        let profiles = try profileFolders(in: paths.engine)
-        try stage(Self.encrypted, from: paths.engine, profiles: Dictionary(uniqueKeysWithValues: profiles.map { ($0, $0) }), old: .mock, new: key)
+        try stageMigration(to: LoginKey(secret: try secret()))
         try Data().write(to: marker)
-        try finishImport(keepingOld: false)
+        // Copies under the public key must not stay behind.
+        try putInPlace(migration, keepingOld: false)
     }
 
-    /// Copies another Chromium's profiles for the next launch to put in place. `profiles` maps its folders to Voussoir's.
+    func stageMigration(to key: LoginKey) throws {
+        let profiles = try profileFolders(in: paths.engine)
+        try stage(Self.encrypted, in: migration, from: paths.engine, profiles: Dictionary(uniqueKeysWithValues: profiles.map { ($0, $0) }), old: .mock, new: key)
+    }
+
+    /// Copies another Chromium's profiles for the next launch to put in place. `profiles` names, for each of
+    /// Voussoir's folders, the one to copy.
     /// That browser must not be running.
     public func stageImport(from userData: URL, profiles: [String: String], key: LoginKey, ownSecret: () throws -> String = LoginSecret.own) throws {
-        try stage(Self.imported, from: userData, profiles: profiles, old: key, new: usesKeychain ? LoginKey(secret: try ownSecret()) : .mock)
+        try stage(Self.imported, in: waiting, from: userData, profiles: profiles, old: key, new: usesKeychain ? LoginKey(secret: try ownSecret()) : .mock)
     }
 
     public struct WrongKey: LocalizedError {
         public var errorDescription: String? { "The Keychain's secret does not open these logins." }
     }
 
-    private func stage(_ names: [String], from source: URL, profiles: [String: String], old: LoginKey, new: LoginKey) throws {
-        let partial = waiting.appendingPathExtension("partial")
+    private func stage(_ names: [String], in folder: URL, from source: URL, profiles: [String: String], old: LoginKey, new: LoginKey) throws {
+        let partial = folder.appendingPathExtension("partial")
         try remove(partial)
         try makeFolder(partial)
         var count = LoginDatabase.Count()
-        for (from, to) in profiles.sorted(by: { $0.key < $1.key }) {
+        for (to, from) in profiles {
             let target = partial.appending(path: to, directoryHint: .isDirectory)
-            // Two profiles can't become one.
-            guard !exists(target) else { continue }
             try makeFolder(target)
             for name in names {
                 for file in Self.companions.map({ name + $0 }) where exists(source.appending(path: from).appending(path: file)) {
@@ -71,15 +78,15 @@ public struct LoginStorage: Sendable {
             try remove(partial)
             throw WrongKey()
         }
-        try remove(waiting)
-        try files.moveItem(at: partial, to: waiting)
+        try remove(folder)
+        try files.moveItem(at: partial, to: folder)
     }
 
     /// Moves staged files into place, one at a time, so a launch that is cut short leaves the rest for the next.
-    private func finishImport(keepingOld: Bool) throws {
-        guard exists(waiting) else { return }
-        for profile in try files.contentsOfDirectory(atPath: waiting.path) {
-            let source = waiting.appending(path: profile, directoryHint: .isDirectory)
+    private func putInPlace(_ folder: URL, keepingOld: Bool) throws {
+        guard exists(folder) else { return }
+        for profile in try files.contentsOfDirectory(atPath: folder.path) {
+            let source = folder.appending(path: profile, directoryHint: .isDirectory)
             let target = paths.profile(profile), old = replaced.appending(path: profile, directoryHint: .isDirectory)
             try makeFolder(target)
             if keepingOld { try makeFolder(old) }
@@ -94,7 +101,7 @@ public struct LoginStorage: Sendable {
                 }
             }
         }
-        try remove(waiting)
+        try remove(folder)
     }
 
     private static func database(_ file: String) -> String {

@@ -66,6 +66,20 @@ private final class Fixture {
     #expect(x.storage.usesKeychain)
 }
 
+/// Both sides of the marker: `marked` is whether the launch that was cut short got to write it.
+@Test(arguments: [false, true]) func aMoveCutShortFinishesOnTheNextLaunch(marked: Bool) throws {
+    let x = Fixture()
+    let cookies = x.paths.profile("Default").appending(path: "Cookies")
+    try x.write(["a"], key: .mock, to: cookies)
+    try x.storage.stageMigration(to: ownKey)
+    if marked { try Data().write(to: x.paths.root.appending(path: "uses-keychain")) }
+
+    try x.storage.prepare(mayUseKeychain: true) { "own" }
+    #expect(x.storage.usesKeychain)
+    #expect(x.read(cookies, key: ownKey) == ["a"])
+    #expect(try FileManager.default.contentsOfDirectory(atPath: x.paths.root.path).sorted() == ["Chromium", "uses-keychain"])
+}
+
 @Test func aRefusedKeychainChangesNothing() throws {
     let x = Fixture()
     let cookies = x.paths.profile("Default").appending(path: "Cookies")
@@ -87,7 +101,7 @@ private final class Fixture {
     try Data("site".utf8).write(to: x.arc.appending(path: "Default/Local Storage/leveldb/1.log"))
     try Data("arc only".utf8).write(to: x.arc.appending(path: "Default/Preferences"))
 
-    try x.storage.stageImport(from: x.arc, profiles: ["Default": "Default", "Profile 1": "Profile 7"], key: arcKey) { "own" }
+    try x.storage.stageImport(from: x.arc, profiles: ["Default": "Default", "Profile 7": "Profile 1"], key: arcKey) { "own" }
     #expect(x.read(cookies, key: ownKey) == ["mine"])
 
     try x.storage.prepare(mayUseKeychain: true) { "own" }
