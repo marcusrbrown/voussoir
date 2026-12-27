@@ -126,7 +126,7 @@ env:
        Compare ENGINE_TAG in scripts/engine.env with the newest engine-*
        release of crabrowser/cra, and its Chromium version with the current
        Chrome stable for macOS. Do not change the pin: a new engine needs
-       scripts/update-engine.sh and scripts/engine-check.sh on a Mac.
+       scripts/update-engine.sh and scripts/check-app.sh on a Mac.
 
     HARD BOUNDARIES
     - Never force-push, rewrite history, delete branches, merge, approve,

@@ -1,9 +1,10 @@
+#if DEBUG
 import AppKit
 import CraEngine
 import VoussoirCore
 
 /// `Voussoir --engine-check <origin>`: proves the pinned engine works under this app's own identity, then quits.
-/// scripts/engine-check.sh serves the origin and reads the results.
+/// scripts/check-app.sh serves the origin and reads the results.
 enum EngineCheck {
     static func origin(in arguments: [String]) -> String? {
         guard let flag = arguments.firstIndex(of: "--engine-check"), arguments.indices.contains(flag + 1) else { return nil }
@@ -29,7 +30,7 @@ enum EngineCheck {
                 let first = Page(url: "\(origin)/", profile: nil)
                 show(first)
                 await loaded(first)
-                report("load", first.title == "engine check", first.title)
+                report("load", first.title == "Page home", first.title)
                 let agent = try await first.evaluate("navigator.userAgent") as? String
                 report("user agent has no embedder name", agent.map { !$0.contains("Cra/") && !$0.contains("Voussoir") } ?? false, agent)
                 report("webdriver flag is off", try await first.evaluate("navigator.webdriver") as? Bool == false, nil)
@@ -48,14 +49,11 @@ enum EngineCheck {
                 let shared = try await same.evaluate("document.cookie + ' ' + localStorage.who") as? String
                 report("one profile is shared by its tabs", shared == "who=first first", shared)
 
-                var popup: Page?
-                first.onPopup = { _, _ in
-                    popup = Page(url: nil, profile: nil)
-                    return popup
-                }
+                let host = PopupHost()
+                first.delegate = host
                 _ = try await first.evaluate("window.open('/next'); 0", asUser: true)
-                if let popup { await loaded(popup) }
-                let opener = try await popup?.evaluate("location.pathname + ' ' + (opener !== null)") as? String
+                if let popup = host.popup { await loaded(popup) }
+                let opener = try await host.popup?.evaluate("location.pathname + ' ' + (opener !== null)") as? String
                 report("a popup becomes a tab with its opener", opener == "/next true", opener)
             } catch {
                 report("no error", false, error)
@@ -79,11 +77,23 @@ enum EngineCheck {
     }
 
     private static func loaded(_ page: Page) async {
-        await withCheckedContinuation { done in
-            page.onFinishLoad = { [weak page] _, _ in
-                page?.onFinishLoad = nil
-                done.resume()
-            }
-        }
+        // The check's own time limit ends this if the page never loads.
+        while page.title.isEmpty || page.isLoading { try? await Task.sleep(for: .milliseconds(20)) }
     }
 }
+
+private final class PopupHost: PageDelegate {
+    var popup: Page?
+
+    func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
+        popup = Page(url: nil, profile: nil)
+        return popup
+    }
+
+    func pageDidChange(_ page: Page) {}
+    func page(_ page: Page, didLoadFavicon image: NSImage) {}
+    func page(_ page: Page, opensTab url: String, inBackground: Bool) {}
+    func pageDidClose(_ page: Page) {}
+    func page(_ page: Page, didUpdate download: Download) {}
+}
+#endif

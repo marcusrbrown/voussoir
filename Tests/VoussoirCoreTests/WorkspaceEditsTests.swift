@@ -1,0 +1,185 @@
+import Foundation
+import Testing
+@testable import VoussoirCore
+
+private let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+private let hour = 3600.0
+
+private func tab(_ url: String, home: String? = nil) -> Tab { Tab(title: url, url: url, home: home, createdAt: start) }
+
+/// `#expect` cannot call a mutating method itself.
+private func did(_ change: () -> Bool) -> Bool { change() }
+
+/// Work: pinned [folder[a], split[b, c]], today [d, e]. Home: today [f]. Favorite g on Default. Work2 uses another profile.
+private struct Fixture {
+    let a = tab("a", home: "a"), b = tab("b", home: "b"), c = tab("c", home: "c")
+    let d = tab("d"), e = tab("e"), f = tab("f"), g = tab("g", home: "g"), h = tab("h")
+    let folder: Folder
+    let split: Split
+    var workspace: Workspace
+
+    init() {
+        folder = Folder(name: "Folder", children: [.tab(a)])
+        split = Split(panes: [b, c])
+        let work = Space(name: "Work", profileID: "Default", pinned: [.folder(folder), .split(split)], today: [.tab(d), .tab(e)], selectedTabID: d.id)
+        let home = Space(name: "Home", profileID: "Default", today: [.tab(f)])
+        let other = Space(name: "Other", profileID: "Profile 1", today: [.tab(h)])
+        workspace = Workspace(
+            profiles: [Profile(id: "Default", name: "Me", favorites: [g]), Profile(id: "Profile 1", name: "Job")],
+            spaces: [work, home, other], activeSpaceID: work.id)
+    }
+}
+
+@Test func findsTabsWhereverTheyAre() {
+    let x = Fixture()
+    let work = x.workspace.spaces[0].id
+    #expect(x.workspace.section(of: x.a.id) == .pinned(work))
+    #expect(x.workspace.section(of: x.c.id) == .pinned(work))
+    #expect(x.workspace.section(of: x.d.id) == .today(work))
+    #expect(x.workspace.section(of: x.g.id) == .favorites("Default"))
+    #expect(x.workspace.section(of: UUID()) == nil)
+    #expect(x.workspace.activeTabs.map(\.url) == ["g", "a", "b", "c", "d", "e"])
+    #expect(x.workspace.profileID(of: x.h.id) == "Profile 1")
+}
+
+@Test func openPutsTheTabOnTopOrUnderItsOpener() {
+    var x = Fixture()
+    x.workspace.open("new")
+    x.workspace.open("child", after: x.d.id, select: false)
+    #expect(x.workspace.activeSpace.today.flatMap(\.tabs).map(\.url) == ["new", "d", "child", "e"])
+    #expect(x.workspace.tab(x.workspace.activeSpace.selectedTabID!)?.url == "new")
+}
+
+@Test func selectFollowsTheTabToItsSpace() {
+    var x = Fixture()
+    x.workspace.select(x.f.id, now: start + hour)
+    #expect(x.workspace.activeSpace.name == "Home")
+    #expect(x.workspace.tab(x.f.id)?.lastActiveAt == start + hour)
+    // A favorite opens in the space that is already showing.
+    x.workspace.select(x.g.id)
+    #expect(x.workspace.activeSpace.name == "Home")
+    #expect(x.workspace.activeSpace.selectedTabID == x.g.id)
+}
+
+@Test func closingATodayTabArchivesItAndShowsTheNext() {
+    var x = Fixture()
+    x.workspace.close(x.d.id, now: start)
+    #expect(x.workspace.tab(x.d.id) == nil)
+    #expect(x.workspace.archive.map(\.tab.url) == ["d"])
+    #expect(x.workspace.activeSpace.selectedTabID == x.e.id)
+    #expect(did { x.workspace.restore(x.d.id) })
+    #expect(x.workspace.activeSpace.today.flatMap(\.tabs).map(\.url) == ["d", "e"])
+    #expect(x.workspace.archive.isEmpty)
+}
+
+@Test func closingAPinnedTabSendsItHome() {
+    var x = Fixture()
+    x.workspace.updateTab(x.a.id) { $0.url = "elsewhere" }
+    x.workspace.select(x.a.id)
+    x.workspace.close(x.a.id)
+    #expect(x.workspace.tab(x.a.id)?.url == "a")
+    #expect(x.workspace.activeSpace.selectedTabID == nil)
+    #expect(x.workspace.archive.isEmpty)
+}
+
+@Test func pinningSetsAHomeAndUnpinningDropsIt() {
+    var x = Fixture()
+    let work = x.workspace.activeSpaceID
+    x.workspace.togglePin(x.d.id)
+    #expect(x.workspace.section(of: x.d.id) == .pinned(work))
+    #expect(x.workspace.tab(x.d.id)?.home == "d")
+    x.workspace.togglePin(x.d.id)
+    #expect(x.workspace.section(of: x.d.id) == .today(work))
+    #expect(x.workspace.tab(x.d.id)?.home == nil)
+    // A pane takes its whole split with it.
+    x.workspace.togglePin(x.b.id)
+    #expect(x.workspace.section(of: x.c.id) == .today(work))
+    #expect(x.workspace.split(with: x.b.id)?.id == x.split.id)
+}
+
+@Test func moveIntoFoldersAndFavorites() {
+    var x = Fixture()
+    let work = x.workspace.activeSpaceID
+    #expect(did { x.workspace.move(x.e.id, to: .pinned(work), folder: x.folder.id, before: x.a.id) })
+    guard case .folder(let folder) = x.workspace.activeSpace.pinned[0] else { Issue.record("no folder"); return }
+    #expect(folder.children.flatMap(\.tabs).map(\.url) == ["e", "a"])
+    #expect(did { x.workspace.move(x.d.id, to: .favorites("Default"), before: x.g.id) })
+    #expect(x.workspace.activeFavorites.map(\.url) == ["d", "g"])
+}
+
+@Test func impossibleMovesChangeNothing() {
+    var x = Fixture()
+    let before = x.workspace
+    let work = x.workspace.activeSpaceID
+    #expect(!did { x.workspace.move(x.folder.id, to: .favorites("Default")) })
+    #expect(!did { x.workspace.move(x.folder.id, to: .pinned(work), folder: x.folder.id) })
+    #expect(!did { x.workspace.move(x.d.id, to: .pinned(work), before: UUID()) })
+    #expect(!did { x.workspace.move(x.d.id, to: .pinned(UUID())) })
+    #expect(!did { x.workspace.move(x.folder.id, to: .pinned(work), before: x.a.id) })
+    #expect(x.workspace == before)
+}
+
+@Test func splitsJoinSeparateAndSurviveAClose() {
+    var x = Fixture()
+    #expect(did { x.workspace.makeSplit(x.d.id, with: x.e.id) })
+    #expect(x.workspace.split(with: x.e.id)?.panes.map(\.url) == ["d", "e"])
+    #expect(!did { x.workspace.makeSplit(x.d.id, with: x.h.id) }, "another profile")
+    x.workspace.close(x.d.id)
+    #expect(x.workspace.split(with: x.e.id) == nil)
+    #expect(x.workspace.tab(x.e.id) != nil)
+    x.workspace.separate(x.split.id)
+    #expect(x.workspace.split(with: x.b.id) == nil)
+    #expect(x.workspace.activeSpace.pinned.count == 3)
+}
+
+@Test func idleTodayTabsAreArchivedAndTheRestStay() {
+    var x = Fixture()
+    x.workspace.updateTab(x.e.id) { $0.lastActiveAt = start + 11 * hour }
+    let closed = x.workspace.archiveIdle(for: 12 * hour, keep: [x.h.id], now: start + 13 * hour)
+    // d is selected, e is recent, h is in use, pinned tabs never go.
+    #expect(closed == [x.f.id])
+    #expect(x.workspace.archive.first?.archivedAt == start + 13 * hour)
+}
+
+@Test func mergeCanRunTwice() {
+    var target = Workspace.fresh()
+    let x = Fixture()
+    target.merge(x.workspace, now: start + 20 * hour)
+    let once = target
+    target.merge(x.workspace, now: start + 30 * hour)
+    #expect(target == once)
+    #expect(target.spaces.count == 4)
+    #expect(target.profiles.map(\.id) == ["Default", "Profile 1"])
+    #expect(target.tab(x.d.id)?.lastActiveAt == start + 20 * hour)
+}
+
+@Test func deletingAFolderClearsTheSelectionInsideIt() {
+    var x = Fixture()
+    x.workspace.select(x.a.id)
+    x.workspace.delete(x.folder.id)
+    #expect(x.workspace.tab(x.a.id) == nil)
+    #expect(x.workspace.activeSpace.selectedTabID == nil)
+}
+
+@Test func routesPickTheFirstRuleWithASpace() {
+    var x = Fixture()
+    x.workspace.routes = [
+        LinkRoute(match: .contains("example"), spaceID: UUID()),
+        LinkRoute(match: .contains("Example.com"), spaceID: x.workspace.spaces[1].id),
+    ]
+    #expect(x.workspace.routedSpace(for: "https://example.com/x") == x.workspace.spaces[1].id)
+    #expect(x.workspace.routedSpace(for: "https://other.net") == nil)
+}
+
+@Test func deletingASpaceArchivesItsTabsAndKeepsTheLastOne() {
+    var x = Fixture()
+    let work = x.workspace.activeSpaceID
+    x.workspace.routes = [LinkRoute(match: .contains("x"), spaceID: work)]
+    x.workspace.deleteSpace(work, now: start)
+    #expect(x.workspace.activeSpace.name == "Home")
+    #expect(x.workspace.archive.map(\.tab.url) == ["a", "b", "c", "d", "e"])
+    #expect(x.workspace.routes.isEmpty)
+    for space in x.workspace.spaces { x.workspace.deleteSpace(space.id) }
+    #expect(x.workspace.spaces.count == 1)
+    #expect(x.workspace.unusedProfileID == "Profile 2")
+}

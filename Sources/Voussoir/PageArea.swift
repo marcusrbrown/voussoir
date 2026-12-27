@@ -1,0 +1,190 @@
+import AppKit
+import SwiftUI
+import VoussoirCore
+
+/// Shows the visible pages as rounded cards. Dragging the gap between two panes resizes them.
+final class PageArea: NSView {
+    private let model: BrowserModel
+    private var cards: [Tab.ID: CardView] = [:]
+    private var order: [Tab.ID] = []
+    private var split: Split?
+    private var dragged: (gap: Int, fractions: [Double])?
+    private lazy var empty = {
+        let host = NSHostingView(rootView: EmptyPage { [model] in model.commandBar = .newTab })
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        return host
+    }()
+
+    static let gap: CGFloat = 8
+
+    init(model: BrowserModel) {
+        self.model = model
+        super.init(frame: .zero)
+        track { [weak self] in self?.update() }
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override var isFlipped: Bool { true }
+
+    private func update() {
+        let tabs = model.visibleTabs.filter { model.pages[$0.id] != nil }
+        split = tabs.count > 1 ? model.workspace.split(with: tabs[0].id) : nil
+        order = tabs.map(\.id)
+        let selected = model.workspace.activeSpace.selectedTabID
+        let fills = model.currentPage?.isFullscreen == true
+
+        for (id, card) in cards where !order.contains(id) || card.page !== model.pages[id] {
+            card.removeFromSuperview()
+            cards[id] = nil
+        }
+        for id in order {
+            let card = cards[id] ?? CardView(page: model.pages[id]!) { [weak model] in model?.select(id) }
+            if cards[id] == nil {
+                cards[id] = card
+                addSubview(card)
+            }
+            card.isHidden = fills && id != selected
+            card.setStyle(rounded: !fills, focused: order.count > 1 && id == selected && !fills)
+        }
+        if order.isEmpty { addSubview(empty) } else { empty.removeFromSuperview() }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        empty.frame = bounds
+        guard !order.isEmpty else { return }
+        if model.currentPage?.isFullscreen == true {
+            for id in order { cards[id]?.frame = bounds }
+            return
+        }
+        for (id, frame) in zip(order, frames(dragged?.fractions ?? split?.fractions ?? [1])) { cards[id]?.frame = frame }
+    }
+
+    /// The selected page's card, where the find bar goes.
+    var selectedFrame: NSRect { model.workspace.activeSpace.selectedTabID.flatMap { cards[$0]?.frame } ?? bounds }
+
+    private var isVertical: Bool { split?.axis == .vertical }
+    private var length: CGFloat { (isVertical ? bounds.height : bounds.width) - Self.gap * CGFloat(order.count - 1) }
+
+    private func frames(_ fractions: [Double]) -> [NSRect] {
+        var at: CGFloat = 0
+        return fractions.map { fraction in
+            let size = (length * fraction).rounded()
+            defer { at += size + Self.gap }
+            return isVertical
+                ? NSRect(x: 0, y: at, width: bounds.width, height: size) : NSRect(x: at, y: 0, width: size, height: bounds.height)
+        }
+    }
+
+    // MARK: Resizing panes
+
+    private func gapIndex(at point: NSPoint) -> Int? {
+        guard let split else { return nil }
+        let position = isVertical ? point.y : point.x
+        return frames(split.fractions).dropLast().firstIndex {
+            let end = isVertical ? $0.maxY : $0.maxX
+            return position >= end && position <= end + Self.gap
+        }
+    }
+
+    override func resetCursorRects() {
+        guard let split else { return }
+        for frame in frames(split.fractions).dropLast() {
+            let gap = isVertical
+                ? NSRect(x: 0, y: frame.maxY, width: bounds.width, height: Self.gap)
+                : NSRect(x: frame.maxX, y: 0, width: Self.gap, height: bounds.height)
+            addCursorRect(gap, cursor: isVertical ? .resizeUpDown : .resizeLeftRight)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let split, let gap = gapIndex(at: convert(event.locationInWindow, from: nil)) else { return super.mouseDown(with: event) }
+        dragged = (gap, split.fractions)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard var drag = dragged, length > 0 else { return super.mouseDragged(with: event) }
+        let point = convert(event.locationInWindow, from: nil)
+        let start = isVertical ? frames(drag.fractions)[drag.gap].minY : frames(drag.fractions)[drag.gap].minX
+        let both = drag.fractions[drag.gap] + drag.fractions[drag.gap + 1]
+        let least = min(0.15, both / 2)
+        let wanted = Double(((isVertical ? point.y : point.x) - start) / length)
+        drag.fractions[drag.gap] = min(max(wanted, least), both - least)
+        drag.fractions[drag.gap + 1] = both - drag.fractions[drag.gap]
+        dragged = drag
+        needsLayout = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let drag = dragged, let split else { return super.mouseUp(with: event) }
+        dragged = nil
+        model.resize(split, to: drag.fractions)
+        window?.invalidateCursorRects(for: self)
+    }
+}
+
+/// One page, clipped to rounded corners.
+final class CardView: NSView {
+    let page: Page
+    private let onPress: () -> Void
+    private var monitor: Any?
+
+    init(page: Page, onPress: @escaping () -> Void) {
+        self.page = page
+        self.onPress = onPress
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer!.cornerCurve = .continuous
+        layer!.masksToBounds = true
+        page.view.autoresizingMask = [.width, .height]
+        page.view.frame = bounds
+        addSubview(page.view)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func setStyle(rounded: Bool, focused: Bool) {
+        layer!.cornerRadius = rounded ? 10 : 0
+        layer!.borderWidth = focused ? 2 : 0
+        layer!.borderColor = NSColor.controlAccentColor.cgColor
+    }
+
+    // The page takes the click itself, so the card watches for presses inside it to become the selected pane.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        monitor.map(NSEvent.removeMonitor)
+        monitor = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            if let self, event.window === window, !isHidden, bounds.contains(convert(event.locationInWindow, from: nil)) { onPress() }
+            return event
+        }
+    }
+}
+
+private struct EmptyPage: View {
+    let newTab: () -> Void
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(.background.opacity(0.55))
+            .overlay {
+                Button(action: newTab) {
+                    HStack(spacing: 8) {
+                        Text("Search or enter an address")
+                        Text("⌘T").foregroundStyle(.tertiary)
+                    }
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .padding(12)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+    }
+}
+
+/// Runs `body` now and again after anything observable it read has changed.
+func track(_ body: @escaping @MainActor () -> Void) {
+    withObservationTracking(body) { Task { @MainActor in track(body) } }
+}

@@ -14,7 +14,7 @@
 
 - [ ] `scripts/test.sh`
 - [ ] `scripts/build-app.sh debug`
-- [ ] `scripts/engine-check.sh`
+- [ ] `scripts/check-app.sh`
 
 ## Approval needed
 

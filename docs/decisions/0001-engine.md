@@ -33,7 +33,7 @@ Use Cra's prebuilt Chromium framework: Chrome's own framework plus an embedding 
 
 ## Evidence/links
 
-`scripts/engine-check.sh` on `engine-159.0.8154.113-33`, under Voussoir's own bundle ID, shows:
+`scripts/check-app.sh` on `engine-159.0.8154.113-33`, under Voussoir's own bundle ID, shows:
 
 - page load and paint
 - H.264 and AAC

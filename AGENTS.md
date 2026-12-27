@@ -32,7 +32,7 @@ docs/decisions/   ADRs
 ```sh
 scripts/build-app.sh [debug|release]
 scripts/test.sh
-scripts/engine-check.sh
+scripts/check-app.sh
 scripts/update-engine.sh [engine-tag]
 open build/Voussoir.app
 ```
@@ -43,7 +43,7 @@ open build/Voussoir.app
 
 - `scripts/build-app.sh debug`
 - `scripts/test.sh`
-- `scripts/engine-check.sh` (opens the built app on a throwaway profile; required for engine, `Page` or `Engine` changes)
+- `scripts/check-app.sh` (opens the built app on a throwaway profile; required for engine, `Page` or `Engine` changes)
 
 A successful build is not proof that the engine works.
 

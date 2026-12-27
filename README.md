@@ -34,7 +34,7 @@ The first build downloads the pinned engine into `vendor/engine` and checks its 
 
 ```sh
 scripts/test.sh                 # unit tests (after the engine is downloaded)
-scripts/engine-check.sh         # what the built app's engine can do
+scripts/check-app.sh         # what the built app's engine can do
 ```
 
 Data lives in `~/Library/Application Support/Voussoir`. Set `VOUSSOIR_DATA_DIR` to move all of it.

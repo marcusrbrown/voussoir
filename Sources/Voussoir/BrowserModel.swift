@@ -1,0 +1,277 @@
+import AppKit
+import CraEngine
+import Observation
+import VoussoirCore
+
+/// The open window's state: the saved workspace and the live pages behind its tabs.
+@Observable
+final class BrowserModel {
+    enum CommandBarMode { case newTab, editAddress }
+
+    private(set) var workspace: Workspace
+    private(set) var pages: [Tab.ID: Page] = [:]
+    private(set) var downloads: [Download] = []
+    var commandBar: CommandBarMode?
+    var isSidebarVisible = true
+    var isFinding = false
+    /// The row whose name is being edited.
+    var renaming: UUID?
+
+    let favicons: FaviconStore
+    @ObservationIgnored private let paths: AppPaths
+    @ObservationIgnored private let file: WorkspaceFile
+    @ObservationIgnored private var pendingSave: Task<Void, Never>?
+    @ObservationIgnored private var archiver: Timer?
+
+    static let archiveAfter: TimeInterval = 12 * 3600
+
+    init(workspace: Workspace, paths: AppPaths) {
+        self.workspace = workspace
+        self.paths = paths
+        file = WorkspaceFile(url: paths.workspace)
+        favicons = FaviconStore(folder: paths.root.appending(path: "Favicons", directoryHint: .isDirectory))
+        reconcile()
+        archiver = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.archiveIdleTabs() }
+        }
+    }
+
+    // MARK: Reading
+
+    /// The tabs on screen: the selected one, or every pane of its split.
+    var visibleTabs: [Tab] {
+        guard let id = workspace.activeSpace.selectedTabID else { return [] }
+        return workspace.split(with: id)?.panes ?? workspace.tab(id).map { [$0] } ?? []
+    }
+
+    var selectedTab: Tab? { workspace.activeSpace.selectedTabID.flatMap(workspace.tab) }
+    var currentPage: Page? { workspace.activeSpace.selectedTabID.flatMap { pages[$0] } }
+
+    // MARK: Changing
+
+    /// Every change goes through here, so pages and the saved file always follow the workspace.
+    @discardableResult
+    private func edit<Result>(_ change: (inout Workspace) -> Result) -> Result {
+        let result = change(&workspace)
+        reconcile()
+        scheduleSave()
+        return result
+    }
+
+    private func reconcile() {
+        for (id, page) in pages where workspace.profileID(of: id) != page.profileID { unload(id) }
+        for tab in visibleTabs where pages[tab.id] == nil {
+            pages[tab.id] = makePage(url: tab.url, profileID: workspace.profileID(of: tab.id)!)
+        }
+    }
+
+    private func makePage(url: String?, profileID: Profile.ID) -> Page {
+        Page(url: url, profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), delegate: self)
+    }
+
+    private func unload(_ id: Tab.ID) {
+        guard let page = pages.removeValue(forKey: id) else { return }
+        page.delegate = nil
+        page.close()
+    }
+
+    private func id(of page: Page) -> Tab.ID? { pages.first { $0.value === page }?.key }
+
+    // MARK: Tabs
+
+    func open(_ url: String, in space: Space.ID? = nil) {
+        edit {
+            let id = $0.open(url, in: space)
+            $0.select(id)
+        }
+    }
+
+    func submit(_ input: AddressInput) {
+        if commandBar == .editAddress, let page = currentPage { page.load(input.url) } else { open(input.url) }
+        commandBar = nil
+        currentPage?.focus()
+    }
+
+    func select(_ id: Tab.ID) {
+        edit { $0.select(id) }
+        currentPage?.focus()
+    }
+
+    func close(_ id: Tab.ID) {
+        edit { $0.close(id) }
+        unload(id)
+        // A favorite or pinned tab can still be on screen as a pane of a split.
+        reconcile()
+    }
+
+    func closeSelected() { if let id = workspace.activeSpace.selectedTabID { close(id) } }
+
+    func reopenLast() { if let last = workspace.archive.first { restore(last.id) } }
+    func restore(_ id: Tab.ID) { edit { _ = $0.restore(id) } }
+
+    func step(by offset: Int) {
+        let tabs = workspace.activeTabs
+        guard !tabs.isEmpty else { return }
+        guard let index = tabs.firstIndex(where: { $0.id == workspace.activeSpace.selectedTabID }) else { return select(tabs[0].id) }
+        select(tabs[(index + offset + tabs.count) % tabs.count].id)
+    }
+
+    func selectTab(at index: Int) {
+        let tabs = workspace.activeTabs
+        if tabs.indices.contains(index) { select(tabs[index].id) }
+    }
+
+    func togglePin(_ id: Tab.ID) { edit { $0.togglePin(id) } }
+    func addToFavorites(_ id: Tab.ID) { edit { w in _ = w.profileID(of: id).map { w.move(id, to: .favorites($0)) } } }
+    func rename(_ id: Tab.ID, to name: String) { edit { $0.updateTab(id) { $0.name = name.isEmpty ? nil : name } } }
+    func delete(_ id: UUID) { edit { $0.delete(id) } }
+    func clearToday() {
+        let keep = workspace.activeSpace.selectedTabID
+        let ids = workspace.activeSpace.today.flatMap(\.tabs).map(\.id).filter { $0 != keep }
+        edit { w in ids.forEach { w.close($0) } }
+    }
+
+    func split(with id: Tab.ID) {
+        guard let selected = workspace.activeSpace.selectedTabID else { return }
+        edit { _ = $0.makeSplit(selected, with: id) }
+    }
+
+    func separate(_ id: Split.ID) { edit { $0.separate(id) } }
+    func resize(_ split: Split, to fractions: [Double]) {
+        edit { $0.updateSplit(with: split.panes[0].id) { $0.fractions = fractions } }
+    }
+
+    @discardableResult
+    func move(_ id: UUID, to section: Workspace.Section, folder: Folder.ID? = nil, before: UUID? = nil) -> Bool {
+        edit { $0.move(id, to: section, folder: folder, before: before) }
+    }
+
+    func archiveIdleTabs() {
+        let audible = Set(pages.filter { $0.value.isAudible }.keys)
+        edit { _ = $0.archiveIdle(for: Self.archiveAfter, keep: audible) }
+    }
+
+    // MARK: Folders and spaces
+
+    func addFolder() { renaming = edit { $0.addFolder(named: "New Folder") } }
+    func toggleFolder(_ id: Folder.ID) { edit { $0.updateFolder(id) { $0.isExpanded.toggle() } } }
+    func renameFolder(_ id: Folder.ID, to name: String) { edit { $0.updateFolder(id) { if !name.isEmpty { $0.name = name } } } }
+
+    func show(_ space: Space.ID) {
+        guard workspace.space(space) != nil else { return }
+        edit { $0.activeSpaceID = space }
+        currentPage?.focus()
+    }
+
+    func stepSpace(by offset: Int) {
+        let index = workspace.spaces.firstIndex { $0.id == workspace.activeSpaceID }! + offset
+        if workspace.spaces.indices.contains(index) { show(workspace.spaces[index].id) }
+    }
+
+    func showSpace(at index: Int) {
+        if workspace.spaces.indices.contains(index) { show(workspace.spaces[index].id) }
+    }
+
+    /// `profileID` nil makes a new profile named after the space.
+    func addSpace(named name: String, icon: Space.Icon?, profileID: Profile.ID?) {
+        edit { w in
+            let profile = profileID == nil ? Profile(id: w.unusedProfileID, name: name) : nil
+            w.addSpace(Space(name: name, icon: icon, profileID: profileID ?? profile!.id), profile: profile)
+        }
+    }
+
+    func updateSpace(_ space: Space) { edit { w in if let i = w.spaces.firstIndex(where: { $0.id == space.id }) { w.spaces[i] = space } } }
+    func deleteSpace(_ id: Space.ID) { edit { $0.deleteSpace(id) } }
+
+    /// A first launch takes the import as it is; later ones add what is missing.
+    func importWorkspace(_ imported: Workspace) {
+        edit { w in
+            if w.isUntouched {
+                w = imported
+                w.freshenToday()
+            } else {
+                w.merge(imported)
+            }
+        }
+    }
+
+    // MARK: Links from outside
+
+    /// Opens a link another app sent. False when no rule claims it, so it belongs in a little window.
+    func route(_ url: String) -> Bool {
+        guard let space = workspace.routedSpace(for: url) else { return false }
+        open(url, in: space)
+        return true
+    }
+
+    /// Takes a little window's page as a tab of the active space.
+    func adopt(_ page: Page) {
+        guard page.profileID == workspace.activeSpace.profileID else { return open(page.url) }
+        page.delegate = self
+        let id = workspace.open(page.url)
+        pages[id] = page
+        edit {
+            $0.updateTab(id) { $0.title = page.title }
+            $0.select(id)
+        }
+    }
+
+    func popupPage(profileID: Profile.ID) -> Page { makePage(url: nil, profileID: profileID) }
+
+    func pageForLittleWindow(_ url: String) -> Page { makePage(url: url, profileID: workspace.activeSpace.profileID) }
+
+    // MARK: Saving
+
+    private func scheduleSave() {
+        guard pendingSave == nil else { return }
+        pendingSave = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.save()
+        }
+    }
+
+    func save() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        do { try file.save(workspace) } catch { NSLog("Voussoir: could not save the workspace: %@", "\(error)") }
+    }
+}
+
+extension BrowserModel: PageDelegate {
+    func pageDidChange(_ page: Page) {
+        guard let id = id(of: page) else { return }
+        edit {
+            $0.updateTab(id) {
+                $0.title = page.title
+                if !page.url.isEmpty { $0.url = page.url }
+            }
+        }
+    }
+
+    func page(_ page: Page, didLoadFavicon image: NSImage) { favicons.store(image, for: page.url) }
+
+    func page(_ page: Page, opensTab url: String, inBackground: Bool) {
+        let opener = id(of: page)
+        edit {
+            let id = $0.open(url, after: opener, select: false)
+            if !inBackground { $0.select(id) }
+        }
+    }
+
+    func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
+        guard let opener = id(of: page), let space = workspace.spaces.first(where: { $0.profileID == page.profileID }) else { return nil }
+        let host = makePage(url: nil, profileID: page.profileID)
+        let target = workspace.activeSpace.profileID == page.profileID ? workspace.activeSpaceID : space.id
+        let id = workspace.open(url, in: target, after: opener, select: false)
+        pages[id] = host
+        edit { if !inBackground { $0.select(id) } }
+        return host
+    }
+
+    func pageDidClose(_ page: Page) { if let id = id(of: page) { close(id) } }
+
+    func page(_ page: Page, didUpdate download: Download) {
+        if let index = downloads.firstIndex(where: { $0.id == download.id }) { downloads[index] = download }
+        else { downloads.insert(download, at: 0) }
+    }
+}

@@ -1,0 +1,140 @@
+import AppKit
+import VoussoirCore
+
+private final class Action: NSObject {
+    private let body: () -> Void
+    init(_ body: @escaping () -> Void) { self.body = body }
+    @objc func run(_ sender: Any?) { body() }
+}
+
+/// A menu item that runs a closure.
+private func command(
+    _ title: String, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, _ body: @escaping () -> Void
+) -> NSMenuItem {
+    let action = Action(body)
+    let item = NSMenuItem(title: title, action: #selector(Action.run(_:)), keyEquivalent: key)
+    item.keyEquivalentModifierMask = modifiers
+    item.target = action
+    // A target is not retained; this keeps it for as long as the item.
+    item.representedObject = action
+    return item
+}
+
+enum Menus {
+    private static let left = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+    private static let right = String(UnicodeScalar(NSRightArrowFunctionKey)!)
+    private static let up = String(UnicodeScalar(NSUpArrowFunctionKey)!)
+    private static let down = String(UnicodeScalar(NSDownArrowFunctionKey)!)
+
+    /// Shortcuts a page never sees, as in Chrome: tabs, windows, spaces and quitting.
+    static func isReserved(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        switch modifiers {
+        case .command: return ["t", "w", "n", "q"].contains(key) || (key.count == 1 && "123456789".contains(key))
+        case [.command, .shift]: return ["t", "w", "n"].contains(key)
+        case .control: return key == "\t" || (key.count == 1 && "123456789".contains(key))
+        case [.control, .shift]: return key == "\t" || key == "\u{19}"
+        case [.command, .option]: return [left, right, up, down].contains(key)
+        default: return false
+        }
+    }
+
+    static func install(model: BrowserModel, app: AppDelegate) {
+        /// The page the user is looking at: a little window's when that is in front.
+        func page() -> Page? { LittleWindowController.key?.currentPage ?? model.currentPage }
+
+        let main = NSMenu()
+        func menu(_ title: String, _ items: [NSMenuItem]) {
+            let item = NSMenuItem()
+            item.submenu = NSMenu(title: title)
+            item.submenu!.items = items
+            main.addItem(item)
+        }
+        func system(_ title: String, _ action: Selector, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            return item
+        }
+
+        menu("Voussoir", [
+            system("About Voussoir", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            .separator(),
+            command("Make Voussoir the Default Browser") { app.becomeDefaultBrowser() },
+            command("Import from Arc…") { app.importFromArc() },
+            .separator(),
+            system("Hide Voussoir", #selector(NSApplication.hide(_:)), "h"),
+            system("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+            .separator(),
+            system("Quit Voussoir", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        menu("File", [
+            command("New Tab", "t") {
+                app.showMainWindow()
+                model.commandBar = .newTab
+            },
+            command("Open Address…", "l") {
+                app.showMainWindow()
+                model.commandBar = model.currentPage == nil ? .newTab : .editAddress
+            },
+            command("Reopen Closed Tab", "t", [.command, .shift]) { model.reopenLast() },
+            .separator(),
+            command("Keep Little Window as Tab", "o") { LittleWindowController.key?.adopt() },
+            command("Close Tab", "w") {
+                if let key = NSApp.keyWindow, key !== app.mainWindow { return key.performClose(nil) }
+                if model.commandBar != nil { model.commandBar = nil } else { model.closeSelected() }
+            },
+            system("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),
+            .separator(),
+            command("Print…", "p") { page()?.print() },
+        ])
+        menu("Edit", [
+            system("Undo", Selector(("undo:")), "z"),
+            system("Redo", Selector(("redo:")), "z", [.command, .shift]),
+            .separator(),
+            system("Cut", #selector(NSText.cut(_:)), "x"),
+            system("Copy", #selector(NSText.copy(_:)), "c"),
+            system("Paste", #selector(NSText.paste(_:)), "v"),
+            system("Paste and Match Style", #selector(NSTextView.pasteAsPlainText(_:)), "v", [.command, .shift]),
+            system("Select All", #selector(NSText.selectAll(_:)), "a"),
+            .separator(),
+            command("Copy Link to Page", "c", [.command, .shift]) { page().map { copyToPasteboard($0.url) } },
+            .separator(),
+            command("Find…", "f") { if model.currentPage != nil { model.isFinding = true } },
+        ])
+        menu("View", [
+            command("Toggle Sidebar", "s") { model.isSidebarVisible.toggle() },
+            .separator(),
+            command("Reload", "r") { page()?.reload() },
+            command("Reload Without Cache", "r", [.command, .shift]) { page()?.reload(ignoringCache: true) },
+            command("Back", "[") { page()?.goBack() },
+            command("Forward", "]") { page()?.goForward() },
+            .separator(),
+            command("Actual Size", "0") { page()?.zoom(by: nil) },
+            command("Zoom In", "+") { page()?.zoom(by: 1) },
+            command("Zoom Out", "-") { page()?.zoom(by: -1) },
+            .separator(),
+            command("Developer Tools", "i", [.command, .option]) { page()?.toggleDevTools() },
+            system("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
+        ])
+        menu("Tabs", [
+            command("Next Tab", down, [.command, .option]) { model.step(by: 1) },
+            command("Previous Tab", up, [.command, .option]) { model.step(by: -1) },
+            .separator(),
+            command("Pin or Unpin Tab", "d") { model.selectedTab.map { model.togglePin($0.id) } },
+            command("New Folder") { model.addFolder() },
+            .separator(),
+        ] + (1...9).map { number in command("Tab \(number)", "\(number)") { model.selectTab(at: number - 1) } })
+        menu("Spaces", [
+            command("Next Space", right, [.command, .option]) { model.stepSpace(by: 1) },
+            command("Previous Space", left, [.command, .option]) { model.stepSpace(by: -1) },
+            .separator(),
+        ] + (1...9).map { number in command("Space \(number)", "\(number)", .control) { model.showSpace(at: number - 1) } })
+        menu("Window", [
+            system("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            command("Main Window", "0", [.command, .option]) { app.showMainWindow() },
+        ])
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = main.items.last?.submenu
+    }
+}

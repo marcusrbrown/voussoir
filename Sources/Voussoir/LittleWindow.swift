@@ -1,0 +1,106 @@
+import AppKit
+import SwiftUI
+import VoussoirCore
+
+/// A small window for a link another app opened. ⌘O keeps the page as a tab; closing the window forgets it.
+final class LittleWindowController: NSWindowController, NSWindowDelegate {
+    private static var open: Set<LittleWindowController> = []
+
+    private let model: BrowserModel
+    private let page: Page
+    private var isAdopted = false
+
+    static func show(_ url: String, model: BrowserModel) { _ = LittleWindowController(page: model.pageForLittleWindow(url), model: model) }
+
+    private init(page: Page, model: BrowserModel) {
+        self.model = model
+        self.page = page
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 920, height: 720),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isReleasedWhenClosed = false
+        super.init(window: window)
+        page.delegate = self
+        window.delegate = self
+
+        let header = NSHostingView(rootView: LittleHeader(page: page, spaceName: model.workspace.activeSpace.name) { [weak self] in self?.adopt() })
+        let content = window.contentView!
+        for view in [header, page.view] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: content.topAnchor),
+            header.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            header.heightAnchor.constraint(equalToConstant: 40),
+            page.view.topAnchor.constraint(equalTo: header.bottomAnchor),
+            page.view.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            page.view.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            page.view.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+        ])
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        page.focus()
+        Self.open.insert(self)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// The page behind the key window, when that is a little window.
+    static var key: LittleWindowController? { open.first { $0.window?.isKeyWindow == true } }
+    /// The newest one, for checks, whose windows are never key.
+    static var latest: LittleWindowController? { open.max { $0.window!.windowNumber < $1.window!.windowNumber } }
+    var currentPage: Page { page }
+
+    func adopt() {
+        isAdopted = true
+        page.view.removeFromSuperview()
+        page.view.translatesAutoresizingMaskIntoConstraints = true
+        model.adopt(page)
+        close()
+        NSApp.activate()
+        (NSApp.delegate as? AppDelegate)?.showMainWindow()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if !isAdopted { page.close() }
+        Self.open.remove(self)
+    }
+}
+
+extension LittleWindowController: PageDelegate {
+    func pageDidChange(_ page: Page) { window?.title = page.title }
+    func page(_ page: Page, didLoadFavicon image: NSImage) { model.page(page, didLoadFavicon: image) }
+    func page(_ page: Page, opensTab url: String, inBackground: Bool) { model.open(url) }
+
+    func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
+        let host = model.popupPage(profileID: page.profileID)
+        _ = LittleWindowController(page: host, model: model)
+        return host
+    }
+
+    func pageDidClose(_ page: Page) { close() }
+    func page(_ page: Page, didUpdate download: Download) { model.page(page, didUpdate: download) }
+}
+
+private struct LittleHeader: View {
+    let page: Page
+    let spaceName: String
+    let adopt: () -> Void
+
+    var body: some View {
+        HStack {
+            Spacer().frame(width: 70)
+            Spacer()
+            Text(URL(string: page.url)?.host() ?? page.url).lineLimit(1).foregroundStyle(.secondary)
+            Spacer()
+            Button("Open in \(spaceName)  ⌘O", action: adopt).controlSize(.small)
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}

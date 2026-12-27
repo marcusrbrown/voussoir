@@ -51,4 +51,4 @@ cp "$TMP/header" "$HEADER"
 cp "$TMP/engine.env" scripts/engine.env
 
 echo "Pinned $TAG, header from ${COMMIT:0:12}"
-echo "Check it: scripts/test.sh && scripts/build-app.sh && scripts/engine-check.sh"
+echo "Check it: scripts/test.sh && scripts/build-app.sh && scripts/check-app.sh"

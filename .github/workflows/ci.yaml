@@ -53,4 +53,4 @@ jobs:
         run: scripts/build-app.sh debug
 
       - name: ✅ Engine check
-        run: scripts/engine-check.sh
+        run: scripts/check-app.sh
