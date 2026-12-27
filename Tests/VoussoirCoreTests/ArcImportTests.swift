@@ -301,18 +301,31 @@ private let arcDirectory = ProcessInfo.processInfo.environment["VOUSSOIR_ARC_DIR
         workspace.spaces.map(\.profileID) + workspace.profiles.filter { !$0.favorites.isEmpty }.map(\.id))
 
     let summary = result.summary
+    let icons = result.icons.values.count { FileManager.default.fileExists(atPath: directory.appending(path: $0).path) }
     print(
         """
         Arc import: source tabs \(sourceTabs.count), spaces \(summary.spaces), folders \(summary.folders), \
         tabs \(summary.tabs), favorites \(summary.favorites), splits \(summary.splits), \
         routes \(workspace.routes.count), profiles \(workspace.profiles.count), in use \(profilesInUse.count), \
-        skipped \(summary.skipped)
+        skipped \(summary.skipped), icons \(icons)
         """)
 
     #expect(!sourceTabs.isEmpty)
     #expect(missing == counted)
     #expect(invented == 0)
     #expect(summary.tabs == imported.count)
+    #expect(icons > summary.tabs * 9 / 10, "icon files are looked up under the wrong names")
+}
+
+@Test func iconsAreNamedAfterArcsTabID() throws {
+    let sidebar = Data("""
+        {"sidebar": {"containers": [{"spaces": [{"id": "s", "containerIDs": ["pinned", "p"]}],
+         "items": [{"id": "p", "childrenIds": ["T"], "data": {"itemContainer": {}}},
+                   {"id": "T", "childrenIds": [], "data": {"tab": {"savedURL": "https://a.example/"}}}]}]}}
+        """.utf8)
+    let result = try ArcImport.decode(sidebar: sidebar, localState: nil, linkRouting: nil, windows: nil)
+    #expect(Array(result.icons.values) == ["SidebarItemsFaviconCache/b9ece18c950afbfa6b0fdbfa4ff731d3"])
+    #expect(result.icons.keys.first == result.workspace.spaces[0].pinned[0].id)
 }
 
 @Test func namedArcIDsAreTheSameOnEveryImport() throws {
