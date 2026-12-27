@@ -61,7 +61,10 @@ final class BrowserModel {
     }
 
     private func reconcile() {
-        for (id, page) in pages where workspace.profileID(of: id) != page.profileID { unload(id) }
+        // A page whose tab is gone, changed profile, or belongs to a profile no space shows.
+        for (id, page) in pages where workspace.profileID(of: id) != page.profileID || workspace.space(using: page.profileID) == nil {
+            unload(id)
+        }
         for tab in visibleTabs where pages[tab.id] == nil {
             pages[tab.id] = makePage(url: tab.url, profileID: workspace.profileID(of: tab.id)!)
         }
@@ -128,8 +131,8 @@ final class BrowserModel {
     func rename(_ id: Tab.ID, to name: String) { edit { $0.updateTab(id) { $0.name = name.isEmpty ? nil : name } } }
     func delete(_ id: UUID) { edit { $0.delete(id) } }
     func clearToday() {
-        let keep = workspace.activeSpace.selectedTabID
-        let ids = workspace.activeSpace.today.flatMap(\.tabs).map(\.id).filter { $0 != keep }
+        let keep = visibleTabs.map(\.id)
+        let ids = workspace.activeSpace.today.flatMap(\.tabs).map(\.id).filter { !keep.contains($0) }
         edit { w in ids.forEach { w.close($0) } }
     }
 
@@ -213,16 +216,23 @@ final class BrowserModel {
         return true
     }
 
-    /// Takes a little window's page as a tab of the active space.
-    func adopt(_ page: Page) {
-        guard page.profileID == workspace.activeSpace.profileID else { return open(page.url) }
+    /// Opens a link in a space of the profile it came from. Without one, nothing opens: another profile has other logins.
+    func open(_ url: String, using profileID: Profile.ID) {
+        if let space = workspace.space(using: profileID) { open(url, in: space.id) }
+    }
+
+    /// Takes a little window's page as a tab, in `space` or another one of its profile. False when there is none left.
+    func adopt(_ page: Page, in space: Space.ID) -> Bool {
+        let wanted = workspace.space(space).flatMap { $0.profileID == page.profileID ? $0 : nil }
+        guard let target = wanted ?? workspace.space(using: page.profileID) else { return false }
         page.delegate = self
-        let id = workspace.open(page.url)
+        let id = workspace.open(page.url, in: target.id, select: false)
         pages[id] = page
         edit {
             $0.updateTab(id) { $0.title = page.title }
             $0.select(id)
         }
+        return true
     }
 
     func popupPage(profileID: Profile.ID) -> Page { makePage(url: nil, profileID: profileID) }
@@ -261,17 +271,17 @@ extension BrowserModel: PageDelegate {
 
     func page(_ page: Page, opensTab url: String, inBackground: Bool) {
         let opener = id(of: page)
+        guard let space = workspace.space(using: page.profileID) else { return }
         edit {
-            let id = $0.open(url, after: opener, select: false)
+            let id = $0.open(url, in: space.id, after: opener, select: false)
             if !inBackground { $0.select(id) }
         }
     }
 
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
-        guard let opener = id(of: page), let space = workspace.spaces.first(where: { $0.profileID == page.profileID }) else { return nil }
+        guard let opener = id(of: page), let space = workspace.space(using: page.profileID) else { return nil }
         let host = makePage(url: nil, profileID: page.profileID)
-        let target = workspace.activeSpace.profileID == page.profileID ? workspace.activeSpaceID : space.id
-        let id = workspace.open(url, in: target, after: opener, select: false)
+        let id = workspace.open(url, in: space.id, after: opener, select: false)
         pages[id] = host
         edit { if !inBackground { $0.select(id) } }
         return host

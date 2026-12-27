@@ -92,11 +92,12 @@ extension Workspace {
         case .pinned(let spaceID), .today(let spaceID): activeSpaceID = spaceID
         case .favorites(let profileID):
             // A favorite shows in every space of its profile; stay in this one if it is among them.
-            if activeSpace.profileID != profileID, let space = spaces.first(where: { $0.profileID == profileID }) {
-                activeSpaceID = space.id
-            }
+            guard let space = space(using: profileID) else { return }
+            activeSpaceID = space.id
         case nil: return
         }
+        // The tab being left was in use until now.
+        if let left = activeSpace.selectedTabID { updateTab(left) { $0.lastActiveAt = now } }
         activeSpace.selectedTabID = id
         updateTab(id) { $0.lastActiveAt = now }
     }
@@ -182,6 +183,7 @@ extension Workspace {
             guard let index = trial.spaces.firstIndex(where: { $0.id == spaceID }),
                   trial.spaces[index].today.place(node, folder: folder, before: before) else { return false }
         }
+        trial.dropLostSelections()
         self = trial
         return true
     }
@@ -241,6 +243,7 @@ extension Workspace {
         case .today(let spaceID): guard join(&trial.spaces[trial.spaces.firstIndex { $0.id == spaceID }!].today) else { return false }
         case .favorites: return false
         }
+        trial.dropLostSelections()
         self = trial
         return true
     }
@@ -250,21 +253,53 @@ extension Workspace {
         for index in spaces.indices where spaces[index].pinned.separate(splitID) || spaces[index].today.separate(splitID) { return }
     }
 
-    /// Adds another workspace's profiles, spaces and rules. Spaces already here are left as they are, so an import can run
-    /// twice. Its Today tabs count as fresh from now.
+    /// Adds another workspace's profiles, spaces and rules. Spaces and tabs already here stay as they are, so an import can
+    /// run twice. Its Today tabs count as fresh from now.
     public mutating func merge(_ other: Workspace, now: Date = .now) {
-        for profile in other.profiles {
-            if let index = profiles.firstIndex(where: { $0.id == profile.id }) {
-                let known = Set(profiles[index].favorites.map(\.id))
-                profiles[index].favorites += profile.favorites.filter { !known.contains($0.id) }
-            } else {
-                profiles.append(profile)
-            }
-        }
         var other = other
         other.freshenToday(now: now)
-        for space in other.spaces where self.space(space.id) == nil { spaces.append(space) }
+        var known = Set(profiles.flatMap(\.favorites).map(\.id) + archive.map(\.id))
+        for space in spaces { known.formUnion((space.pinned + space.today).flatMap(\.tabs).map(\.id)) }
+
+        // The same folder name can be someone else's profile here, with its own logins.
+        var ids: [Profile.ID: Profile.ID] = [:]
+        for profile in other.profiles {
+            let new = profile.favorites.filter { !known.contains($0.id) }
+            let match = profiles.firstIndex {
+                profile.id == Profile.defaultID ? $0.id == profile.id : $0.id != Profile.defaultID && $0.name == profile.name
+            }
+            if let match {
+                ids[profile.id] = profiles[match].id
+                profiles[match].favorites += new
+            } else {
+                let id = self.profile(profile.id) == nil ? profile.id : unusedProfileID
+                ids[profile.id] = id
+                profiles.append(Profile(id: id, name: profile.name, favorites: new))
+            }
+        }
+        for var space in other.spaces where self.space(space.id) == nil {
+            space.profileID = ids[space.profileID]!
+            space.pinned.removeTabs(known)
+            space.today.removeTabs(known)
+            spaces.append(space)
+        }
         for route in other.routes where !routes.contains(where: { $0.id == route.id }) { routes.append(route) }
+    }
+
+    /// A space no longer shows a tab that left it.
+    private mutating func dropLostSelections() {
+        for index in spaces.indices {
+            guard let id = spaces[index].selectedTabID else { continue }
+            let favorites = profile(spaces[index].profileID)?.favorites ?? []
+            if spaces[index].pinned.tab(id) == nil, spaces[index].today.tab(id) == nil, !favorites.contains(where: { $0.id == id }) {
+                spaces[index].selectedTabID = nil
+            }
+        }
+    }
+
+    /// The space to open something of a profile in: the active one when it fits.
+    public func space(using profileID: Profile.ID) -> Space? {
+        activeSpace.profileID == profileID ? activeSpace : spaces.first { $0.profileID == profileID }
     }
 
     /// Restarts the archive clock of every Today tab.
@@ -376,6 +411,10 @@ extension [Node] {
     }
 
     mutating func removeTab(_ id: Tab.ID) { _ = take(id) }
+
+    mutating func removeTabs(_ ids: Set<Tab.ID>) {
+        for id in flatMap(\.tabs).map(\.id) where ids.contains(id) { removeTab(id) }
+    }
 
     mutating func place(_ node: Node, folder: Folder.ID?, before: UUID?) -> Bool {
         if let folder {

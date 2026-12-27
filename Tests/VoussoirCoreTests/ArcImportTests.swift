@@ -314,3 +314,16 @@ private let arcDirectory = ProcessInfo.processInfo.environment["VOUSSOIR_ARC_DIR
     #expect(invented == 0)
     #expect(summary.tabs == imported.count)
 }
+
+@Test func namedArcIDsAreTheSameOnEveryImport() throws {
+    let sidebar = Data("""
+        {"sidebar": {"containers": [{"spaces": [{"id": "thebrowser.company.defaultPersonalSpaceID", "title": "S", "containerIDs": ["pinned", "p"]}],
+         "items": [{"id": "p", "childrenIds": ["gmail"], "data": {"itemContainer": {}}},
+                   {"id": "gmail", "childrenIds": [], "data": {"tab": {"savedURL": "https://mail.example/"}}}]}]}}
+        """.utf8)
+    let first = try ArcImport.decode(sidebar: sidebar, localState: nil, linkRouting: nil, windows: nil).workspace
+    let second = try ArcImport.decode(sidebar: sidebar, localState: nil, linkRouting: nil, windows: nil).workspace
+    #expect(first.spaces[0].id == second.spaces[0].id)
+    #expect(first.spaces[0].pinned[0].id == second.spaces[0].pinned[0].id)
+    #expect(first.spaces[0].id != first.spaces[0].pinned[0].id)
+}

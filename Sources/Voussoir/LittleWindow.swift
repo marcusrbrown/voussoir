@@ -9,12 +9,15 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
     private let model: BrowserModel
     private let page: Page
     private var isAdopted = false
+    /// Where ⌘O puts the page, as its button says.
+    private let space: Space
 
     static func show(_ url: String, model: BrowserModel) { _ = LittleWindowController(page: model.pageForLittleWindow(url), model: model) }
 
     private init(page: Page, model: BrowserModel) {
         self.model = model
         self.page = page
+        space = model.workspace.space(using: page.profileID) ?? model.workspace.activeSpace
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 920, height: 720),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -25,7 +28,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
         page.delegate = self
         window.delegate = self
 
-        let header = NSHostingView(rootView: LittleHeader(page: page, spaceName: model.workspace.activeSpace.name) { [weak self] in self?.adopt() })
+        let header = NSHostingView(rootView: LittleHeader(page: page, spaceName: space.name) { [weak self] in self?.adopt() })
         let content = window.contentView!
         for view in [header, page.view] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -56,10 +59,9 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
     var currentPage: Page { page }
 
     func adopt() {
-        isAdopted = true
         page.view.removeFromSuperview()
         page.view.translatesAutoresizingMaskIntoConstraints = true
-        model.adopt(page)
+        isAdopted = model.adopt(page, in: space.id)
         close()
         NSApp.activate()
         (NSApp.delegate as? AppDelegate)?.showMainWindow()
@@ -76,7 +78,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
 extension LittleWindowController: PageDelegate {
     func pageDidChange(_ page: Page) { window?.title = page.title }
     func page(_ page: Page, didLoadFavicon image: NSImage) { model.page(page, didLoadFavicon: image) }
-    func page(_ page: Page, opensTab url: String, inBackground: Bool) { model.open(url) }
+    func page(_ page: Page, opensTab url: String, inBackground: Bool) { model.open(url, using: page.profileID) }
 
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
         let host = model.popupPage(profileID: page.profileID)

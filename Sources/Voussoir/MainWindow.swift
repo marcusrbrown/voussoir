@@ -54,6 +54,8 @@ final class MainView: NSVisualEffectView {
     private let pages: PageArea
     private var overlay: NSView?
     private var findBar: NSView?
+    private var shownBar: BrowserModel.CommandBarMode?
+    private var foundPage: Page?
     private var swipe: CGFloat = 0
     private var scrollMonitor: Any?
     private let resizer = SidebarResizer()
@@ -102,11 +104,19 @@ final class MainView: NSVisualEffectView {
         needsLayout = true
     }
 
+    /// Rebuilt only when what they are for changes, or typed text would be lost whenever any tab loads.
     private func updateOverlays() {
-        overlay?.removeFromSuperview()
-        overlay = model.commandBar == nil ? nil : add(CommandBarOverlay(model: model), fills: true)
-        findBar?.removeFromSuperview()
-        findBar = model.isFinding ? model.currentPage.map { add(FindBar(model: model, page: $0), fills: false) } : nil
+        if shownBar != model.commandBar {
+            shownBar = model.commandBar
+            overlay?.removeFromSuperview()
+            overlay = shownBar == nil ? nil : add(CommandBarOverlay(model: model), fills: true)
+        }
+        let page = model.isFinding ? model.currentPage : nil
+        if foundPage !== page {
+            foundPage = page
+            findBar?.removeFromSuperview()
+            findBar = page.map { add(FindBar(model: model, page: $0), fills: false) }
+        }
         needsLayout = true
     }
 
@@ -144,7 +154,9 @@ final class MainView: NSVisualEffectView {
 
     /// Two fingers sideways over the sidebar go to the next or previous space.
     private func swipeSpaces(_ event: NSEvent) -> Bool {
-        guard event.window === window, !sidebar.isHidden, sidebar.frame.contains(convert(event.locationInWindow, from: nil)),
+        // The row of spaces at the bottom scrolls sideways itself.
+        let area = NSRect(x: 0, y: 0, width: sidebar.frame.width, height: sidebar.frame.height - 40)
+        guard event.window === window, !sidebar.isHidden, area.contains(convert(event.locationInWindow, from: nil)),
               event.hasPreciseScrollingDeltas else { return false }
         if event.phase == .began { swipe = 0 }
         guard event.momentumPhase == [], abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return false }

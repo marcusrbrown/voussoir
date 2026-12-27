@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Reads Arc's sidebar files into a `Workspace`. It never writes to Arc's folder.
@@ -340,8 +341,12 @@ public enum ArcImport {
         value(profile, "custom", "_0", "directoryBasename") as? String ?? Profile.defaultID
     }
 
+    /// Some of Arc's IDs are names. Those give the same UUID on every import, so a second one finds them.
     private static func uuid(_ id: Any?) -> UUID {
-        (id as? String).flatMap(UUID.init(uuidString:)) ?? UUID()
+        guard let id = id as? String else { return UUID() }
+        if let uuid = UUID(uuidString: id) { return uuid }
+        let hash = Array(SHA256.hash(data: Data(id.utf8)))
+        return hash.withUnsafeBytes { NSUUID(uuidBytes: $0.bindMemory(to: UInt8.self).baseAddress) as UUID }
     }
 
     /// Arc counts seconds from 2001.

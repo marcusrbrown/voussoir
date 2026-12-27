@@ -183,3 +183,50 @@ private struct Fixture {
     #expect(x.workspace.spaces.count == 1)
     #expect(x.workspace.unusedProfileID == "Profile 2")
 }
+
+@Test func movingTheSelectedTabAwayClearsTheOldSelection() {
+    var x = Fixture()
+    let other = x.workspace.spaces[2].id
+    #expect(did { x.workspace.move(x.d.id, to: .today(other)) })
+    #expect(x.workspace.activeSpace.name == "Work")
+    #expect(x.workspace.activeSpace.selectedTabID == nil)
+    #expect(x.workspace.profileID(of: x.d.id) == "Profile 1")
+}
+
+@Test func leavingATabCountsAsUsingIt() {
+    var x = Fixture()
+    x.workspace.select(x.e.id, now: start + 20 * hour)
+    #expect(x.workspace.tab(x.d.id)?.lastActiveAt == start + 20 * hour)
+}
+
+@Test func mergeLeavesMovedAndArchivedTabsAlone() {
+    let x = Fixture()
+    var target = x.workspace
+    target.move(x.g.id, to: .today(target.spaces[1].id))
+    target.close(x.d.id)
+    target.deleteSpace(target.spaces[0].id)
+    target.merge(x.workspace)
+    let ids = (target.spaces.flatMap { $0.pinned + $0.today }.flatMap(\.tabs) + target.profiles.flatMap(\.favorites)).map(\.id) + target.archive.map(\.id)
+    #expect(Set(ids).count == ids.count)
+}
+
+@Test func mergeKeepsProfilesWithDifferentNamesApart() {
+    var target = Workspace.fresh()
+    target.addSpace(Space(name: "Mine", profileID: "Profile 1"), profile: Profile(id: "Profile 1", name: "Mine"))
+    let x = Fixture()
+    target.merge(x.workspace)
+    target.merge(x.workspace)
+    #expect(target.profiles.map(\.name) == ["Personal", "Mine", "Job"])
+    #expect(target.spaces.first { $0.name == "Other" }?.profileID == "Profile 2")
+    #expect(target.spaces.first { $0.name == "Work" }?.profileID == "Default")
+}
+
+@Test func favoritesOfAProfileWithoutASpaceAreOutOfReach() {
+    var x = Fixture()
+    x.workspace.profiles[1].favorites = [tab("lonely", home: "lonely")]
+    x.workspace.deleteSpace(x.workspace.spaces[2].id)
+    let before = x.workspace
+    x.workspace.select(x.workspace.profiles[1].favorites[0].id)
+    #expect(x.workspace == before)
+    #expect(CommandBar.suggestions(for: "lonely", in: x.workspace).count == 1)
+}

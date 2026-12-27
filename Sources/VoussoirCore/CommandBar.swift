@@ -31,7 +31,7 @@ public enum CommandBar {
             for tab in (space.pinned + space.today).flatMap(\.tabs) { add(tab, weight: 1, .tab(tab, spaceName: space.name)) }
             if let score = match(space.name.lowercased(), words) { found.append((score, .distantPast, .space(space))) }
         }
-        for profile in workspace.profiles {
+        for profile in workspace.profiles where workspace.space(using: profile.id) != nil {
             for tab in profile.favorites { add(tab, weight: 1.1, .tab(tab, spaceName: profile.name)) }
         }
         for archived in workspace.archive { add(archived.tab, weight: 0.5, .archived(archived.tab)) }

@@ -28,8 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.model = model
         controller = MainWindowController(model: model)
         Menus.install(model: model, app: self)
-        CraEngineRuntime.setStrayPageHandler { [weak model] url, _ in model?.open(url) }
-        CraEngineRuntime.setSaveAsDownloadDestinationHandler { _, name, asks, done in Self.chooseDestination(name, asks: asks, done) }
+        CraEngineRuntime.setStrayPageHandler { [weak model] url, profile in model?.open(url, using: profile ?? Profile.defaultID) }
+        CraEngineRuntime.setSaveAsDownloadDestinationHandler { _, name, _, done in Self.chooseDestination(name, done) }
         CraEngineRuntime.setRelaunchHandler { [weak self] urls in
             self?.showMainWindow()
             urls.forEach { self?.openExternal($0) }
@@ -102,24 +102,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.runModal()
     }
 
-    private static func chooseDestination(_ name: String, asks: Bool, _ done: @escaping (String?) -> Void) {
-        let folder = URL.downloadsDirectory
-        guard asks else { return done(unusedName(name, in: folder).path) }
+    /// The engine only asks when the user chose "Save As" or to be asked every time; other downloads go to Downloads.
+    private static func chooseDestination(_ name: String, _ done: @escaping (String?) -> Void) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
-        panel.directoryURL = folder
+        panel.directoryURL = .downloadsDirectory
         panel.begin { done($0 == .OK ? panel.url?.path : nil) }
-    }
-
-    /// "file.zip", then "file 2.zip", and so on.
-    private static func unusedName(_ name: String, in folder: URL) -> URL {
-        let file = folder.appending(path: name)
-        let base = file.deletingPathExtension().lastPathComponent
-        let names = sequence(first: 2) { $0 + 1 }.lazy.map {
-            folder.appending(path: file.pathExtension.isEmpty ? "\(base) \($0)" : "\(base) \($0).\(file.pathExtension)")
-        }
-        let isFree = { (url: URL) in !FileManager.default.fileExists(atPath: url.path) }
-        return isFree(file) ? file : names.first(where: isFree)!
     }
 
     // MARK: NSApplicationDelegate

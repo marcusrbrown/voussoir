@@ -156,7 +156,8 @@ final class CardView: NSView {
         super.viewDidMoveToWindow()
         monitor.map(NSEvent.removeMonitor)
         monitor = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            if let self, event.window === window, !isHidden, bounds.contains(convert(event.locationInWindow, from: nil)) { onPress() }
+            // Only what lands on the page: the command bar and find bar can cover it.
+            if let self, event.window === window, window?.contentView?.hitTest(event.locationInWindow)?.isDescendant(of: self) == true { onPress() }
             return event
         }
     }

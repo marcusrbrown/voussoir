@@ -83,6 +83,8 @@ enum Menus {
             command("Keep Little Window as Tab", "o") { LittleWindowController.key?.adopt() },
             command("Close Tab", "w") {
                 if let key = NSApp.keyWindow, key !== app.mainWindow { return key.performClose(nil) }
+                // Not while the window is closed or minimized.
+                guard app.mainWindow?.isVisible == true else { return }
                 if model.commandBar != nil { model.commandBar = nil } else { model.closeSelected() }
             },
             system("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),

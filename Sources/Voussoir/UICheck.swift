@@ -88,6 +88,10 @@ enum UICheck {
             model.isFinding = true
             model.currentPage?.find("page", isNewSearch: true)
             check("find counts matches", await until { model.currentPage?.findResult?.count == 2 }, model.currentPage?.findResult as Any)
+            let bar = (app.mainWindow!.contentView as! MainView).overlays.first
+            model.rename(id("mail"), to: "renamed")
+            try? await Task.sleep(for: .milliseconds(100))
+            check("other changes leave the find bar alone", bar != nil && (app.mainWindow!.contentView as! MainView).overlays.first === bar)
             await picture("5-find")
             model.isFinding = false
 
@@ -111,7 +115,10 @@ enum UICheck {
             check("which paints", await painted(little?.currentPage))
             let kept = little?.currentPage
             let littleWindow = little?.window
+            // It belongs to Home's profile, and still does after a switch to a space with another one.
+            model.show(model.workspace.spaces[0].id)
             little?.adopt()
+            check("and goes back to a space of its own profile", model.workspace.activeSpace.name == "Home", model.workspace.activeSpace.name)
             check("and can become a tab without reloading", model.currentPage === kept && model.selectedTab?.title == "Page other", model.selectedTab?.title)
 
             _ = try? await model.currentPage?.evaluate("window.open('/popup'); 0", asUser: true)
