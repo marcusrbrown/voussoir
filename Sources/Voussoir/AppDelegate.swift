@@ -95,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return report(title, "Quit Arc first, then choose Import from Arc again.")
         }
         // A newer Chromium's files may not open in an older one.
-        let version = (try? String(contentsOf: userData.appending(path: "Last Version"), encoding: .utf8)) ?? ""
+        let version = (try? String(contentsOf: userData.appending(path: "Last Version"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard version.compare(CraEngineRuntime.chromiumVersion(), options: .numeric) != .orderedDescending else {
             return report(title, "Arc has a newer Chromium (\(version)) than Voussoir (\(CraEngineRuntime.chromiumVersion())).")
         }

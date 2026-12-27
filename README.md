@@ -14,9 +14,9 @@ A small, open-source, Mac-native browser to replace Arc.
 - A little window for links from other apps, and rules that send links to a space
 - Chrome extensions, Manifest V2 included, with toolbar buttons
 - Ad blocking with uBlock Origin
-- Import of Arc's spaces, tabs, folders, splits, favorites, link rules and site icons
+- Import of Arc's spaces, tabs, folders, splits, favorites, link rules and site icons, and in a signed build its logins, passwords, cards, history and site data
 
-Not yet: logins and history from Arc, Touch ID passkeys, DRM streaming, private windows, automatic updates, the local API. [The roadmap](docs/roadmap.md) has the order.
+Not yet: Touch ID passkeys, DRM streaming, private windows, automatic updates, the local API. [The roadmap](docs/roadmap.md) has the order.
 
 No account and no telemetry. On its own, Voussoir contacts GitHub for uBlock Origin (unless ad blocking is off) and the Chromium services that update extensions, certificate lists and Safe Browsing lists.
 
