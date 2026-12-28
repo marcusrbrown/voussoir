@@ -190,6 +190,26 @@ enum UICheck {
             settings.close()
             model.setPreferences(Preferences())
 
+            model.open("\(origin)/fragile")
+            _ = await painted(model.currentPage)
+            weak let fragile = model.currentPage
+            _ = try? await fragile?.evaluate("window.before = true")
+            @MainActor func covers() -> Int { (app.mainWindow!.contentView as! MainView).crashCovers.count }
+            fragile?.load("chrome://crash")
+            check("a crashed page says so", await until { fragile?.hasCrashed == true && covers() == 1 }, covers())
+            await picture("9-crashed")
+            let enter = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: app.mainWindow!.windowNumber, context: nil,
+                characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+            check("but leaves Return alone", !app.mainWindow!.performKeyEquivalent(with: enter) && fragile?.hasCrashed == true)
+            // What its button does.
+            fragile?.reload()
+            check("and goes away when it is loaded again", await until { fragile?.hasCrashed == false && covers() == 0 && fragile?.isLoading == false }, covers())
+            let text = try? await fragile?.evaluate("window.before === undefined && document.body.innerText") as? String
+            check("with the same page, drawn anew", text?.contains("This page is fragile") == true && fragile?.url == "\(origin)/fragile", [text, fragile?.url])
+            model.closeSelected()
+            check("and is gone once closed", await until { fragile == nil })
+
             await checkEngines(model: model, origin: origin, folder: folder, check: check, picture: picture)
 
             let arc = folder.appending(path: "arc", directoryHint: .isDirectory)
@@ -226,6 +246,16 @@ enum UICheck {
         let agent = try? await model.currentPage?.evaluate("navigator.userAgent") as? String
         check("which looks like Safari", agent?.contains(/Version\/[0-9.]+ Safari\//) == true && agent?.contains("Chrome") == false, agent)
         await picture("8-webkit")
+        if let film = model.currentPage as? WebKitPage, let process = film.web?.value(forKey: "_webProcessIdentifier") as? pid_t, process > 0 {
+            kill(process, SIGKILL)
+            check("a crashed WebKit page says so", await until { film.hasCrashed }, nil)
+            film.reload()
+            let back = await until { !film.hasCrashed && !film.isLoading }
+            let title = try? await film.evaluate("document.title") as? String
+            check("and loads again", back && title == "Page film", title)
+        } else {
+            check("a WebKit page has a process", false, nil)
+        }
 
         _ = try? await model.currentPage?.evaluate("window.open('/popup') === null", asUser: true)
         check("a WebKit popup opens as a tab", await until { model.selectedTab?.title == "Page popup" }, model.selectedTab?.title)
@@ -475,6 +505,7 @@ enum UICheck {
             }
             if let picture { layers.append((page.view.convert(page.view.bounds, to: view), NSImage(cgImage: picture, size: page.view.bounds.size))) }
         }
+        layers += view.crashCovers.map { ($0.convert($0.bounds, to: view), drawing(of: $0)) }
         layers += view.overlays.map { ($0.frame, drawing(of: $0)) }
         let result = NSImage(size: view.bounds.size, flipped: view.isFlipped) { rect in
             NSColor.windowBackgroundColor.setFill()

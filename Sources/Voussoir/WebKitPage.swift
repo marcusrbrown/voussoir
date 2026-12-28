@@ -15,6 +15,7 @@ final class WebKitPage: NSObject, Page {
     private(set) var canGoForward = false
     private(set) var isAudible = false
     let isFullscreen = false
+    private(set) var hasCrashed = false
     private(set) var findResult: (active: Int, count: Int)?
 
     let profileID: String
@@ -221,7 +222,11 @@ extension WebKitPage: WKNavigationDelegate {
         return response.canShowMIMEType && !disposition.hasPrefix("attachment") ? .allow : .download
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { failedURL = nil }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        failedURL = nil
+        hasCrashed = false
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         // A page without a title must not keep the last one's.
         title = webView.title ?? ""
@@ -231,7 +236,7 @@ extension WebKitPage: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { hasCrashed = true }
 
     private func failed(_ error: Error) {
         let error = error as NSError

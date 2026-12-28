@@ -12,6 +12,8 @@ protocol Page: AnyObject, Observable {
     var isAudible: Bool { get }
     /// The page asks for the whole window. WebKit uses a window of its own for this.
     var isFullscreen: Bool { get }
+    /// The process that draws the page ended, and nothing is left on screen until it is loaded again.
+    var hasCrashed: Bool { get }
     /// Matches for the current search: which one is highlighted (from 1) and how many there are.
     var findResult: (active: Int, count: Int)? { get }
 

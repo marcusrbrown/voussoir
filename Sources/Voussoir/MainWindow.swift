@@ -180,6 +180,8 @@ final class MainView: NSView {
         needsLayout = true
     }
 
+    var crashCovers: [NSView] { pages.subviews.flatMap(\.subviews).filter { $0 is NSHostingView<CrashCover> } }
+
     /// What covers the pages, back to front.
     var overlays: [NSView] { (backing.isHidden ? [] : [backing, sidebar]) + [findBar, overlay].compactMap { $0 } }
 

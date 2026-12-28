@@ -44,6 +44,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
             page.view.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             page.view.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
+        track { [weak page, weak content] in if let page, let content { CrashCover.update(page, in: content) } }
         window.center()
         window.makeKeyAndOrderFront(nil)
         page.focus()
