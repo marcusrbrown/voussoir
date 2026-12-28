@@ -174,6 +174,22 @@ enum UICheck {
                 }
             }
 
+            var preferences = model.workspace.preferences
+            preferences.searchTemplate = "\(origin)/search-%s"
+            preferences.linkSpaceID = model.workspace.spaces[0].id
+            model.setPreferences(preferences)
+            model.submit(.search("arch"))
+            check("a search goes to the chosen engine", await until { model.selectedTab?.title == "Page search-arch" }, model.selectedTab?.title)
+            check("a link without a rule goes to the chosen space", model.route("\(origin)/unclaimed") && model.workspace.activeSpace.name == "Work")
+            let settings = SettingsWindow.make(model: model, app: app)
+            settings.orderBack(nil)
+            try? await Task.sleep(for: .milliseconds(500))
+            if let view = settings.contentView, let png = drawing(of: view).tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:]) {
+                try? png.write(to: folder.appending(path: "9-settings.png"))
+            }
+            settings.close()
+            model.setPreferences(Preferences())
+
             await checkEngines(model: model, origin: origin, folder: folder, check: check, picture: picture)
 
             let arc = folder.appending(path: "arc", directoryHint: .isDirectory)

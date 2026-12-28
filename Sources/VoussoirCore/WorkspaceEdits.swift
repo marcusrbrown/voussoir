@@ -53,9 +53,10 @@ extension Workspace {
         activeFavorites + activeSpace.pinned.flatMap(\.tabs) + activeSpace.today.flatMap(\.tabs)
     }
 
-    /// The space a link from another app goes to, when a rule names one.
+    /// The space a link from another app goes to: by the first rule that claims it, or else the one chosen for the rest.
+    /// Nil is a little window.
     public func routedSpace(for url: String) -> Space.ID? {
-        routes.first { $0.accepts(url) && space($0.spaceID) != nil }?.spaceID
+        routes.first { $0.accepts(url) && space($0.spaceID) != nil }?.spaceID ?? preferences.linkSpaceID.flatMap(space)?.id
     }
 }
 
@@ -251,6 +252,15 @@ extension Workspace {
     /// Turns a split back into separate tabs.
     public mutating func separate(_ splitID: Split.ID) {
         for index in spaces.indices where spaces[index].pinned.separate(splitID) || spaces[index].today.separate(splitID) { return }
+    }
+
+    /// A first launch takes an import as it is; later ones add what is missing. The user's own choices stay.
+    public mutating func takeImport(_ imported: Workspace, now: Date = .now) {
+        guard isUntouched else { return merge(imported, now: now) }
+        var new = imported
+        (new.blocksAds, new.webKitSites, new.savedPreferences) = (blocksAds, webKitSites, savedPreferences)
+        new.freshenToday(now: now)
+        self = new
     }
 
     /// Adds another workspace's profiles, spaces and rules. Spaces and tabs already here stay as they are, so an import can

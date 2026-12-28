@@ -25,7 +25,10 @@ func searches(text: String) {
 }
 
 @Test func searchTextIsFullyEncoded() {
-    #expect(AddressInput("a+b & c")?.url == "https://www.google.com/search?q=a%2Bb%20%26%20c")
+    let words = AddressInput("a+b & c")
+    #expect(words?.url(searchingWith: Preferences().searchTemplate) == "https://www.google.com/search?q=a%2Bb%20%26%20c")
+    #expect(words?.url(searchingWith: "https://example.com/%s/all") == "https://example.com/a%2Bb%20%26%20c/all")
+    #expect(AddressInput("example.com")?.url(searchingWith: "https://example.org/%s") == "https://example.com")
     #expect(AddressInput("  \n") == nil)
 }
 

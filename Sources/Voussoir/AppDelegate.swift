@@ -118,6 +118,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.favicons.importIcons(tabs.compactMap { tab in result.icons[tab.id].map { (tab.url, arcDirectory.appending(path: $0)) } })
     }
 
+    static var isDefaultBrowser: Bool {
+        NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)?.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
+    }
+
     func becomeDefaultBrowser() {
         NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "http") { error in
             guard let error else { return }
