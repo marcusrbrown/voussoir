@@ -348,7 +348,7 @@ private let arcDirectory = ProcessInfo.processInfo.environment["VOUSSOIR_ARC_DIR
               "topAppsContainerIDs": [],
               "spaces": [
                 "S", {"id": "S", "title": "Mine", "containerIDs": ["pinned", "P", "unpinned", "U"]},
-                "T", {"id": "T", "title": "Odd", "profile": {"custom": {"_0": {"directoryBasename": "\(space)"}}},
+                "T", {"id": "T", "title": "Odd", "profile": {"custom": {"_0": \(space)}},
                   "containerIDs": ["pinned", "Q", "unpinned", "V"]}],
               "items": [
                 "P", {"id": "P", "childrenIds": [], "data": {"itemContainer": {}}},
@@ -360,7 +360,11 @@ private let arcDirectory = ProcessInfo.processInfo.environment["VOUSSOIR_ARC_DIR
         let localState = #"{"profile": {"info_cache": {"\#(listed)": {"name": "Job"}}}}"#
         return try ArcImport.decode(sidebar: Data(sidebar.utf8), localState: Data(localState.utf8), linkRouting: nil, windows: nil)
     }
-    #expect(throws: ArcImport.Failure.oddProfile(name)) { try decode(space: name, listed: "Profile 1") }
-    #expect(try decode(space: "Profile 1", listed: "Profile 1").workspace.spaces.map(\.profileID) == ["Default", "Profile 1"])
-    #expect(throws: ArcImport.Failure.oddProfile(name)) { try decode(space: "Profile 1", listed: name) }
+    let good = #"{"directoryBasename": "Profile 1"}"#
+    #expect(throws: ArcImport.Failure.oddProfile(name)) { try decode(space: #"{"directoryBasename": "\#(name)"}"#, listed: "Profile 1") }
+    for nameless in ["{}", #"{"directoryBasename": null}"#, #"{"directoryBasename": 1}"#] {
+        #expect(throws: ArcImport.Failure.oddProfile("")) { try decode(space: nameless, listed: "Profile 1") }
+    }
+    #expect(try decode(space: good, listed: "Profile 1").workspace.spaces.map(\.profileID) == ["Default", "Profile 1"])
+    #expect(throws: ArcImport.Failure.oddProfile(name)) { try decode(space: good, listed: name) }
 }
