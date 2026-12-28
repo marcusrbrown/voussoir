@@ -12,13 +12,13 @@ public enum AddressInput: Equatable, Sendable {
         if let url = Self.address(text) { self = .address(url) } else { self = .search(text) }
     }
 
-    public var url: String {
+    /// Where it leads. `template` is a search engine's address, with `%s` for the words.
+    public func url(searchingWith template: String) -> String {
         switch self {
         case .address(let url): url
         case .search(let words):
             // Query encoding leaves "+" and "&" alone, which would change the search.
-            "https://www.google.com/search?q="
-                + (words.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-._~"))) ?? "")
+            template.replacing("%s", with: words.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-._~"))) ?? "")
         }
     }
 

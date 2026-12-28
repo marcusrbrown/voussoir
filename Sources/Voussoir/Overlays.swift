@@ -96,7 +96,7 @@ private struct SuggestionRow: View {
                 Image(systemName: "magnifyingglass").frame(width: 16)
                 Text(words).lineLimit(1)
                 Spacer()
-                Text("Search Google").foregroundStyle(.secondary)
+                Text("Search \(model.workspace.preferences.searchName)").foregroundStyle(.secondary)
             case .tab(let tab, let spaceName):
                 Favicon(model: model, tab: tab, size: 16)
                 Text(tab.displayName).lineLimit(1)

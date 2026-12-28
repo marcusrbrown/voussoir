@@ -27,8 +27,6 @@ final class BrowserModel {
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private var archiver: Timer?
 
-    static let archiveAfter: TimeInterval = 12 * 3600
-
     init(workspace: Workspace, paths: AppPaths) {
         self.workspace = workspace
         self.paths = paths
@@ -110,10 +108,11 @@ final class BrowserModel {
     }
 
     func submit(_ input: AddressInput) {
+        let url = input.url(searchingWith: workspace.preferences.searchTemplate)
         if commandBar == .editAddress, let page = currentPage, let id = id(of: page) {
-            if self.page(page, fits: input.url) { page.load(input.url) } else { replacePage(of: id, with: input.url) }
+            if self.page(page, fits: url) { page.load(url) } else { replacePage(of: id, with: url) }
         } else {
-            open(input.url)
+            open(url)
         }
         commandBar = nil
         currentPage?.focus()
@@ -174,8 +173,9 @@ final class BrowserModel {
     }
 
     func archiveIdleTabs() {
+        guard let hours = workspace.preferences.archiveAfterHours else { return }
         let audible = Set(pages.filter { $0.value.isAudible }.keys)
-        edit { _ = $0.archiveIdle(for: Self.archiveAfter, keep: audible) }
+        edit { _ = $0.archiveIdle(for: TimeInterval(hours) * 3600, keep: audible) }
     }
 
     // MARK: Folders and spaces
@@ -210,19 +210,10 @@ final class BrowserModel {
     func updateSpace(_ space: Space) { edit { w in if let i = w.spaces.firstIndex(where: { $0.id == space.id }) { w.spaces[i] = space } } }
     func deleteSpace(_ id: Space.ID) { edit { $0.deleteSpace(id) } }
 
-    /// A first launch takes the import as it is; later ones add what is missing.
-    func importWorkspace(_ imported: Workspace) {
-        edit { w in
-            if w.isUntouched {
-                let blocksAds = w.blocksAds
-                w = imported
-                w.blocksAds = blocksAds
-                w.freshenToday()
-            } else {
-                w.merge(imported)
-            }
-        }
-    }
+    func importWorkspace(_ imported: Workspace) { edit { $0.takeImport(imported) } }
+
+    func setPreferences(_ preferences: Preferences) { edit { $0.preferences = preferences } }
+    func setRoutes(_ routes: [LinkRoute]) { edit { $0.routes = routes } }
 
     func setBlocksAds(_ on: Bool) {
         edit { $0.blocksAds = on }
@@ -238,7 +229,7 @@ final class BrowserModel {
 
     // MARK: Links from outside
 
-    /// Opens a link another app sent. False when no rule claims it, so it belongs in a little window.
+    /// Opens a link another app sent. False when it belongs in a little window.
     func route(_ url: String) -> Bool {
         guard let space = workspace.routedSpace(for: url) else { return false }
         open(url, in: space)

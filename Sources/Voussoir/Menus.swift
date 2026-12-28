@@ -74,7 +74,8 @@ enum Menus {
         menu("Voussoir", [
             system("About Voussoir", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
-            command("Make Voussoir the Default Browser") { app.becomeDefaultBrowser() },
+            command("Settings…", ",") { SettingsWindow.show(model: model, app: app) },
+            .separator(),
             command("Extensions") { model.open("chrome://extensions") },
             command("Import from Arc…") { app.importFromArc() },
             .separator(),

@@ -10,7 +10,8 @@ public enum CommandBar {
 
         public var id: String {
             switch self {
-            case .go(let input): "go:\(input.url)"
+            case .go(.address(let url)): "go:\(url)"
+            case .go(.search(let words)): "search:\(words)"
             case .tab(let tab, _): "tab:\(tab.id)"
             case .archived(let tab): "archived:\(tab.id)"
             case .space(let space): "space:\(space.id)"

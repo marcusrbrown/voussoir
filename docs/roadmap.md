@@ -15,7 +15,6 @@ A local, token-protected MCP server for Mothership and Panthea: list, open, read
 
 ## Daily comfort
 
-- Settings: search engine, archive time, link rules, default space
 - Peek for links from pinned tabs, tab previews in the switcher
 - In WebKit tabs: ad blocking, and logins brought over from the same profile
 - Private windows, downloads that survive a restart, crashed-page message
