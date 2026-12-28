@@ -34,6 +34,7 @@ public struct DownloadList: Equatable, Sendable {
         guard let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([Download].self, from: data) else { return }
         items = saved
         for index in items.indices where items[index].isRunning { items[index].state = .failed }
+        trim()
     }
 
     public func save(to file: URL) throws {
@@ -46,23 +47,26 @@ public struct DownloadList: Equatable, Sendable {
         if let index = items.firstIndex(where: { $0.id == download.id }) {
             let wasRunning = items[index].isRunning
             items[index] = download
+            trim()
             return wasRunning != download.isRunning
         }
         // One that is got again takes the place of the one that failed.
         items.removeAll { $0.state == .failed && $0.source != nil && $0.source == download.source && $0.profileID == download.profileID }
         items.insert(download, at: 0)
-        while items.count > Self.limit, let oldest = items.lastIndex(where: { !$0.isRunning }) { items.remove(at: oldest) }
+        trim()
         return true
+    }
+
+    private mutating func trim() {
+        while items.count > Self.limit, let oldest = items.lastIndex(where: { !$0.isRunning }) { items.remove(at: oldest) }
     }
 
     public mutating func remove(_ id: Download.ID) { items.removeAll { $0.id == id } }
     public mutating func removeEnded() { items.removeAll { !$0.isRunning } }
 
-    /// A place for `name` in `folder`, numbered when it is taken. An extension's name can have folders of its own.
+    /// A place for `name` in `folder`, numbered when it is taken. An extension's name can have folders, which are left out.
     public static func place(_ name: String, in folder: URL, isTaken: (URL) -> Bool) -> URL {
-        let parts = name.split(separator: "/").filter { $0 != "." && $0 != ".." }.map(String.init)
-        let last = (parts.last ?? "download") as NSString
-        let folder = parts.dropLast().reduce(folder) { $0.appending(path: $1, directoryHint: .isDirectory) }
+        let last = (name.split(separator: "/").last { $0 != "." && $0 != ".." }.map(String.init) ?? "download") as NSString
         var file = folder.appending(path: last as String), number = 1
         while isTaken(file) {
             let numbered = "\(last.deletingPathExtension) (\(number))"

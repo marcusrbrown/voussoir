@@ -8,6 +8,7 @@ import VoussoirCore
 enum DownloadCheck {
     static func run(_ request: CheckRequest, model: BrowserModel, paths: AppPaths) {
         Downloads.folder = request.folder.appending(path: "chromium-downloads", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: Downloads.folder, withIntermediateDirectories: true)
         Task {
             var failures = 0
             @MainActor func check(_ name: String, _ passed: Bool, _ detail: Any?) {
@@ -52,6 +53,22 @@ enum DownloadCheck {
             check("a tab can close while its download is given a place", await UICheck.until { named("picked.html")?.state == .done }, model.downloads.items)
             let claims = [Downloads.claim("Twice.txt"), Downloads.claim("twice.txt")].map(\.lastPathComponent)
             check("places that differ only in case are one", claims == ["Twice.txt", "twice (1).txt"], claims)
+            @MainActor func item(_ id: String, _ state: Download.State) -> Download {
+                Download(id: id, file: Downloads.folder.appending(path: "again.txt"), source: nil, profileID: "Default", state: state)
+            }
+            _ = Downloads.claim("again.txt")
+            model.downloads.update(item("first", .running(fraction: nil)))
+            model.downloads.update(item("first", .done))
+            _ = Downloads.claim("again.txt")
+            model.downloads.update(item("second", .running(fraction: nil)))
+            model.downloads.remove("first")
+            let third = Downloads.claim("again.txt").lastPathComponent
+            check("removing one row leaves another's place alone", third == "again (1).txt", third)
+            model.downloads.update(item("second", .done))
+            model.downloads.remove("second")
+            try? FileManager.default.createSymbolicLink(at: Downloads.folder.appending(path: "nowhere.txt"), withDestinationURL: URL(filePath: "/nowhere/at-all"))
+            let link = Downloads.claim("nowhere.txt").lastPathComponent
+            check("a link to nowhere is a taken place", link == "nowhere (1).txt", link)
 
             try? FileManager.default.removeItem(at: named("slow (1).html")!.file)
             for (name, state) in [("A report with a name too long for its row.pdf", Download.State.running(fraction: 0.4)), ("stopped.zip", .failed)] {

@@ -155,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard model?.downloads.isRunning == true else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit while a download is running?"
-        alert.informativeText = "It will stop. You can start it again from the list of downloads."
+        alert.informativeText = "It will stop."
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel

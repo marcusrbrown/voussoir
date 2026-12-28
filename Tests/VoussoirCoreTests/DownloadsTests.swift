@@ -35,6 +35,11 @@ private func download(_ id: String, _ state: Download.State, source: String? = "
     #expect(list.items.last?.id == "running" && !list.items.contains { $0.id == "0" })
     list.removeEnded()
     #expect(list.items.map(\.id) == ["running"])
+
+    for number in 0...DownloadList.limit { _ = list.update(download("\(number)", .running(fraction: nil))) }
+    #expect(list.items.count == DownloadList.limit + 2)
+    for number in 0...DownloadList.limit { _ = list.update(download("\(number)", .done)) }
+    #expect(list.items.count == DownloadList.limit && list.items.contains { $0.id == "running" })
 }
 
 @Test func onlyWebAddressesAreKeptAsSources() {
@@ -44,7 +49,7 @@ private func download(_ id: String, _ state: Download.State, source: String? = "
 }
 
 @Test(arguments: [
-    ("a.txt", "/d/a (2).txt"), ("b.txt", "/d/b.txt"), ("Sub/a.txt", "/d/Sub/a.txt"), ("../../a.zip", "/d/a.zip"), ("LICENSE", "/d/LICENSE (1)"), ("", "/d/download"),
+    ("a.txt", "/d/a (2).txt"), ("b.txt", "/d/b.txt"), ("Sub/c.txt", "/d/c.txt"), ("../../a.zip", "/d/a.zip"), ("LICENSE", "/d/LICENSE (1)"), ("", "/d/download"),
 ])
 func downloadsNeverTakeATakenPlace(name: String, path: String) {
     let taken = ["/d/a.txt", "/d/a (1).txt", "/d/LICENSE"]

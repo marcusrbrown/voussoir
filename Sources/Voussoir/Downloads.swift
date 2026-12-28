@@ -9,7 +9,10 @@ final class Downloads {
     /// Places given to downloads that have not ended, in lowercase as the disk ignores case. Chromium's file only gets its
     /// name at the end.
     @ObservationIgnored private static var claimed: Set<String> = []
-    private static func isTaken(_ file: URL) -> Bool { claimed.contains(file.path.lowercased()) || FileManager.default.fileExists(atPath: file.path) }
+    private static func isTaken(_ file: URL) -> Bool {
+        // Not fileExists, which misses a link to nowhere.
+        claimed.contains(file.path.lowercased()) || (try? FileManager.default.attributesOfItem(atPath: file.path)) != nil
+    }
 
     private var list: DownloadList
     @ObservationIgnored private let file: URL?
@@ -28,7 +31,8 @@ final class Downloads {
     }
 
     func remove(_ id: Download.ID) {
-        if let download = items.first(where: { $0.id == id }) { Self.claimed.remove(download.file.path.lowercased()) }
+        // One that has ended gave its place back, and another can have it by now.
+        if let download = items.first(where: { $0.id == id }), download.isRunning { Self.claimed.remove(download.file.path.lowercased()) }
         list.remove(id)
         save()
     }
@@ -47,7 +51,6 @@ final class Downloads {
     static func claim(_ name: String, in folder: URL = folder) -> URL {
         let file = DownloadList.place(name, in: folder, isTaken: isTaken)
         claimed.insert(file.path.lowercased())
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         return file
     }
 
