@@ -119,9 +119,9 @@ final class MainView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let edge { removeTrackingArea(edge) }
-        // Wider than the gap beside the page, which a quick pointer jumps over.
+        // It lies over the page, so no wider than a pointer needs.
         let area = NSTrackingArea(
-            rect: NSRect(x: 0, y: 0, width: 12, height: bounds.height), options: [.mouseEnteredAndExited, .activeInActiveApp], owner: self)
+            rect: NSRect(x: 0, y: 0, width: 6, height: bounds.height), options: [.mouseEnteredAndExited, .activeInActiveApp], owner: self)
         addTrackingArea(area)
         edge = area
     }
@@ -196,15 +196,16 @@ final class MainView: NSView {
         tint.frame = bounds
         overlay?.frame = bounds
         let isFullscreen = model.currentPage?.isFullscreen == true
-        let left = model.isSidebarVisible ? width : PageArea.gap
+        // Cards beside the sidebar; without it the page has the whole window.
+        let left = model.isSidebarVisible ? width : 0, gap = model.isSidebarVisible ? PageArea.gap : 0
         sidebar.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
         backing.frame = sidebar.frame
         resizer.frame = NSRect(x: width - 4, y: 0, width: 6, height: bounds.height)
         pages.frame = isFullscreen
             ? bounds
             : NSRect(
-                x: left, y: PageArea.gap, width: max(bounds.width - left - PageArea.gap, 0),
-                height: max(bounds.height - 2 * PageArea.gap, 0))
+                x: left, y: gap, width: max(bounds.width - left - gap, 0),
+                height: max(bounds.height - 2 * gap, 0))
         if let findBar {
             let size = findBar.fittingSize
             pages.layoutSubtreeIfNeeded()
