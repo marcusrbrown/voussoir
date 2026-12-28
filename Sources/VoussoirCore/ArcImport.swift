@@ -6,6 +6,8 @@ public enum ArcImport {
     public struct Result: Equatable, Sendable {
         public var workspace: Workspace
         public var summary: Summary
+        /// Each tab's icon in Arc's folder, for the tabs that have an ID to find it by. The file may not exist.
+        public var icons: [Tab.ID: String]
     }
 
     public struct Summary: Equatable, Sendable {
@@ -92,7 +94,7 @@ public enum ArcImport {
         }
 
         let workspace = Workspace(profiles: profiles, spaces: spaces, activeSpaceID: activeSpaceID, routes: routes)
-        return Result(workspace: workspace, summary: summary(of: workspace, skipped: reader.skipped))
+        return Result(workspace: workspace, summary: summary(of: workspace, skipped: reader.skipped), icons: reader.icons)
     }
 
     private static func summary(of workspace: Workspace, skipped: [String: Int]) -> Summary {
@@ -123,6 +125,7 @@ public enum ArcImport {
         var items: [String: JSONObject] = [:]
         var seen: Set<String> = []
         var skipped: [String: Int] = [:]
+        var icons: [Tab.ID: String] = [:]
 
         mutating func skip(_ reason: String) {
             skipped[reason, default: 0] += 1
@@ -170,8 +173,10 @@ public enum ArcImport {
                 return nil
             }
             let name = item["title"] as? String
+            let id = uuid(item["id"])
+            if let arcID = item["id"] as? String { icons[id] = iconFile(arcID) }
             return Tab(
-                id: uuid(item["id"]), title: saved["savedTitle"] as? String ?? "", name: name == "" ? nil : name,
+                id: id, title: saved["savedTitle"] as? String ?? "", name: name == "" ? nil : name,
                 url: url, home: pinned ? url : nil, createdAt: date(item["createdAt"]) ?? .now,
                 lastActiveAt: date(saved["timeLastActiveAt"]))
         }
@@ -339,6 +344,11 @@ public enum ArcImport {
     /// Arc's profile object, in spaces and favorites, to a Chromium profile folder.
     private static func profileID(_ profile: Any?) -> Profile.ID {
         value(profile, "custom", "_0", "directoryBasename") as? String ?? Profile.defaultID
+    }
+
+    /// Arc names a tab's icon file after the MD5 of the tab's ID.
+    private static func iconFile(_ arcID: String) -> String {
+        "SidebarItemsFaviconCache/" + Insecure.MD5.hash(data: Data(arcID.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Some of Arc's IDs are names. Those give the same UUID on every import, so a second one finds them.

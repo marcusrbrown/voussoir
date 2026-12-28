@@ -174,7 +174,7 @@ enum UICheck {
             do {
                 try makeArcFolder(arc)
                 let before = model.workspace.spaces.count
-                AppDelegate.apply(try ArcImport.load(from: arc).workspace, from: arc, to: model)
+                AppDelegate.apply(try ArcImport.load(from: arc), from: arc, to: model)
                 check("an Arc import adds its space", model.workspace.spaces.count == before + 1 && model.workspace.spaces.last?.name == "From Arc")
                 check("with its icons", model.favicons.icon(for: "https://arc.example/") != nil)
             } catch { check("an Arc import works", false, error) }
@@ -259,9 +259,9 @@ enum UICheck {
             """
         try Data(sidebar.utf8).write(to: folder.appending(path: "StorableSidebar.json"))
         let dot = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { NSColor.systemRed.setFill(); $0.fill(); return true }
-        // MD5 of https://arc.example/
+        // MD5 of the tab's ID, T
         try NSBitmapImageRep(data: dot.tiffRepresentation!)!.representation(using: .png, properties: [:])!
-            .write(to: icons.appending(path: "f466d5f887237cf1b86100a1e16b7c4e"))
+            .write(to: icons.appending(path: "b9ece18c950afbfa6b0fdbfa4ff731d3"))
     }
 
     private static func until(seconds: Int = 5, _ condition: @MainActor () -> Bool) async -> Bool {

@@ -73,14 +73,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Not Now")
         alert.beginSheetModal(for: window) { response in
             guard response == .alertFirstButtonReturn else { return }
-            Self.apply(result.workspace, from: Self.arcDirectory, to: model)
+            Self.apply(result, from: Self.arcDirectory, to: model)
         }
     }
 
-    static func apply(_ imported: Workspace, from arcDirectory: URL, to model: BrowserModel) {
-        model.importWorkspace(imported)
-        let tabs = imported.spaces.flatMap { $0.pinned + $0.today }.flatMap(\.tabs) + imported.profiles.flatMap(\.favorites)
-        model.favicons.importIcons(from: arcDirectory, for: tabs.map(\.url))
+    static func apply(_ result: ArcImport.Result, from arcDirectory: URL, to model: BrowserModel) {
+        model.importWorkspace(result.workspace)
+        let tabs = result.workspace.spaces.flatMap { $0.pinned + $0.today }.flatMap(\.tabs) + result.workspace.profiles.flatMap(\.favorites)
+        model.favicons.importIcons(tabs.compactMap { tab in result.icons[tab.id].map { (tab.url, arcDirectory.appending(path: $0)) } })
     }
 
     func becomeDefaultBrowser() {
