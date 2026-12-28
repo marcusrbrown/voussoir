@@ -25,8 +25,6 @@ final class WebKitPage: NSObject, Page {
     @ObservationIgnored private var zoomLevel = 0.0
     /// The address behind the error page on screen.
     @ObservationIgnored private var failedURL: String?
-    /// Whether the user asked for the load under way. A page that starts a download by itself has to ask.
-    @ObservationIgnored private var isByUser = false
 
     /// `store` identifies the profile's cookies and site data. A nil `url` makes a host for a popup.
     init(url: String?, profileID: String, store: UUID, delegate: PageDelegate? = nil) {
@@ -107,7 +105,6 @@ final class WebKitPage: NSObject, Page {
     func load(_ url: String) {
         guard let address = URL(string: url) else { return }
         failedURL = nil
-        isByUser = true
         web?.load(URLRequest(url: address))
     }
 
@@ -175,12 +172,25 @@ final class WebKitPage: NSObject, Page {
         try await web?.callAsyncJavaScript("return await (\(expression))", contentWorld: .page)
     }
 
+    /// A file of up to a megabyte.
+    private static func small(_ url: URL) async -> Data? {
+        guard let (bytes, _) = try? await URLSession(configuration: .ephemeral).bytes(from: url) else { return nil }
+        var data = Data()
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count > 1 << 20 { return nil }
+            }
+        } catch { return nil }
+        return data
+    }
+
     private func loadFavicon() async {
         let link = "return [...document.querySelectorAll('link[rel~=icon]')].map(l => l.href).pop() ?? new URL('/favicon.ico', location).href"
         let host = web?.url?.host()
         // Not among the page's own scripts, which could change what this does.
         guard let address = (try? await web?.callAsyncJavaScript(link, contentWorld: .defaultClient)) as? String, let icon = URL(string: address), ["http", "https"].contains(icon.scheme),
-              let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: icon), let image = NSImage(data: data),
+              let data = await Self.small(icon), let image = NSImage(data: data),
               host == web?.url?.host() else { return }
         delegate?.page(self, didLoadFavicon: image)
     }
@@ -191,8 +201,6 @@ final class WebKitPage: NSObject, Page {
 extension WebKitPage: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = action.request.url, let scheme = url.scheme?.lowercased() else { return .allow }
-        // Our own load comes through here as well, and says nothing about the user.
-        isByUser = action.isByUser || (isByUser && action.sourceFrame.isMainFrame && url.absoluteString == webView.url?.absoluteString)
         if action.shouldPerformDownload { return .download }
         guard ["http", "https", "about", "blob", "data"].contains(scheme) else {
             // Another app's link, as in Spotify's "Open in Desktop app". Never local files, and never without the user.
@@ -301,11 +309,11 @@ extension WKNavigationAction {
 
 extension WebKitPage {
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        DownloadFollower.follow(download, of: self, isByUser: isByUser)
+        DownloadFollower.follow(download, of: self)
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        DownloadFollower.follow(download, of: self, isByUser: isByUser)
+        DownloadFollower.follow(download, of: self)
     }
 }
 
@@ -317,27 +325,24 @@ final class DownloadFollower: NSObject, WKDownloadDelegate {
     private static var nextID: UInt32 = 1 << 31
 
     private let page: WebKitPage
-    private let isByUser: Bool
     private weak var delegate: PageDelegate?
     private var item: Download?
 
-    private init(page: WebKitPage, isByUser: Bool) {
+    private init(page: WebKitPage) {
         self.page = page
-        self.isByUser = isByUser
         delegate = page.delegate
     }
 
-    static func follow(_ download: WKDownload, of page: WebKitPage, isByUser: Bool) {
-        let follower = DownloadFollower(page: page, isByUser: isByUser)
+    static func follow(_ download: WKDownload, of page: WebKitPage) {
+        let follower = DownloadFollower(page: page)
         running[ObjectIdentifier(download)] = follower
         download.delegate = follower
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
         let name = URL(filePath: suggestedFilename).lastPathComponent as NSString
-        if !isByUser {
-            guard await page.ask("Download “\(name)”?", from: response.url?.host(), button: "Download") else { return nil }
-        }
+        // Always, because WebKit does not say whether the user or a script started it.
+        guard await page.ask("Download “\(name)”?", from: response.url?.host(), button: "Download") else { return nil }
         var file = Self.folder.appending(path: name as String), number = 1
         while FileManager.default.fileExists(atPath: file.path) {
             let numbered = "\(name.deletingPathExtension) (\(number))"

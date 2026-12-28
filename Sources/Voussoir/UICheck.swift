@@ -221,22 +221,28 @@ enum UICheck {
         DownloadFollower.folder = folder.appending(path: "downloads", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: DownloadFollower.folder, withIntermediateDirectories: true)
         weak var closed: WKWebView?
+        let window = NSApp.windows.first { $0.contentView is MainView }
+        /// Answers the question a download asks. False when none comes.
+        func answer(_ yes: Bool) async -> Bool {
+            guard await until({ window?.attachedSheet != nil }), let sheet = window?.attachedSheet else { return false }
+            window?.endSheet(sheet, returnCode: yes ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+            return true
+        }
         for count in 1...2 {
             model.open("\(site)/file")
             closed = (model.currentPage as? WebKitPage)?.web
-            check("a new tab opens in WebKit", closed != nil, nil)
+            check("a download asks first", await answer(true), nil)
             _ = await until { model.downloads.count == count }
             model.closeSelected()
         }
-        let saved = await until { model.downloads.filter { $0.state == .done }.count == 2 }
         check("a closed page is gone", await until { closed == nil }, nil)
+        let saved = await until { model.downloads.filter { $0.state == .done }.count == 2 }
         check("downloads from WebKit finish after their tab closes", saved, model.downloads)
         check("and don't replace each other", Set(model.downloads.map(\.file.lastPathComponent)) == ["check.html", "check (1).html"], model.downloads)
-
-        model.open("\(site)/pushy")
-        let window = NSApp.windows.first { $0.contentView is MainView }
-        check("a page has to ask for a download of its own", await until { window?.attachedSheet != nil } && model.downloads.count == 2, model.downloads)
-        if let sheet = window?.attachedSheet { window?.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+        model.open("\(origin)/sender")
+        _ = await until { model.selectedTab?.title == "Page sender" }
+        _ = try? await model.currentPage?.evaluate("void (location.href = '\(site)/file')")
+        check("so does one that a Chromium page led to", await answer(false), nil)
         try? await Task.sleep(for: .milliseconds(300))
         check("and no means no", model.downloads.count == 2 && window?.attachedSheet == nil, model.downloads)
 
@@ -254,6 +260,10 @@ enum UICheck {
         check("a popup that has an opener keeps its engine", await until { model.selectedTab?.title == "Page account" && model.currentPage is ChromiumPage }, model.selectedTab)
         _ = try? await model.currentPage?.evaluate("opener.postMessage('signed in', '*')")
         check("and can answer it", await until { opening?.title == "signed in" }, opening?.title)
+        _ = try? await opening?.evaluate("void setTimeout(blank => { blank.location = '\(site)/later' }, 300, window.open(''))", asUser: true)
+        check("also one that opens blank", await until { model.selectedTab?.title == "Page later" && model.currentPage is ChromiumPage }, model.selectedTab)
+        let hasOpener = try? await model.currentPage?.evaluate("opener !== null") as? Bool
+        check("and keeps its opener", hasOpener == true, hasOpener)
         _ = try? await opening?.evaluate(
             "void Object.assign(document.createElement('a'), { href: '\(site)/linked', target: '_blank' }).click()", asUser: true)
         check("a link to a new tab has none, and changes engine", await until { model.selectedTab?.title == "Page linked" && model.currentPage is WebKitPage }, model.selectedTab)

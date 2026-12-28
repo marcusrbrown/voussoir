@@ -1,6 +1,5 @@
 """Pages for the checks: every path answers with a small page named after it. /sign-in sets cookies, /cookies shows
-the ones it got, /file is a download, and /pushy starts
-it by itself. Prints its port."""
+the ones it got, and /file is a download. Prints its port."""
 import html
 import http.server
 
@@ -12,7 +11,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             name = html.escape(f"cookies {self.headers.get('Cookie', 'none')}")
         body = f"""<!doctype html><title>Page {name}</title>
 <style>:root {{ color-scheme: light dark }} body {{ font: 16px system-ui; margin: 48px }}</style>
-<h1>This page is {name}</h1>{'<script>setTimeout(() => { location = "/file" }, 1500)</script>' if name == "pushy" else ""}<p>A page to look at. <a href="/next" target="_blank">next</a></p>""".encode()
+<h1>This page is {name}</h1><p>A page to look at. <a href="/next" target="_blank">next</a></p>""".encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

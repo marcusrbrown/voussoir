@@ -23,5 +23,6 @@ A tab's page is drawn by one of two engines, picked by its address: WebKit for t
 
 - Each profile has separate logins in WebKit, so a service asks to sign in once more.
 - Chrome extensions, uBlock Origin included, do not run in WebKit pages.
+- WebKit does not say whether the user or a script started a download, so these tabs ask before each one.
 - WebKit keeps its data in `~/Library/WebKit/dev.mrbro.voussoir`, outside `VOUSSOIR_DATA_DIR`. The identifier of each store comes from the profile and a number in the data folder (`webkit-stores`). A new data folder therefore starts signed out, but deleting one leaves its WebKit data behind.
 - A few conveniences use private WebKit names, each behind a check that they exist: the speaker on a playing tab, Picture in Picture and the inspector.
