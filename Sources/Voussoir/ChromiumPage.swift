@@ -1,6 +1,7 @@
 import AppKit
 import CraEngine
 import Observation
+import VoussoirCore
 
 /// A page drawn by Chromium. The only type that talks to the engine's browser object.
 @Observable
@@ -22,6 +23,9 @@ final class ChromiumPage: NSObject, Page {
     @ObservationIgnored weak var delegate: PageDelegate?
     @ObservationIgnored private let isPopup: Bool
     @ObservationIgnored private var staysInChromium = false
+    @ObservationIgnored private static let launch = UUID().uuidString
+    /// Downloads under way, the list each is in, and the pages of its profile that closed meanwhile.
+    @ObservationIgnored private static var downloading: [Download.ID: (list: Downloads, profileID: String, closed: [ChromiumPage])] = [:]
 
     /// `profile` is the absolute path of a Chromium profile folder; nil is the default profile.
     /// A nil `url` makes a host for a popup the engine is about to open.
@@ -49,6 +53,14 @@ final class ChromiumPage: NSObject, Page {
     func leaveFullscreen() { browser.exitFullscreen() }
 
     func close() {
+        // Once its own page is gone, the engine reports a download through the page of its profile that had the focus last,
+        // if that still exists.
+        for (id, download) in Self.downloading where download.profileID == profileID {
+            Self.downloading[id]!.closed.append(self)
+            let key = NSApp.keyWindow
+            browser.setFocused(true)
+            if NSApp.keyWindow !== key { key?.makeKey() }
+        }
         devToolsWindow?.close()
         browser.close()
     }
@@ -162,15 +174,24 @@ extension ChromiumPage: CraBrowserDelegate {
         findResult = (activeMatch < 0 ? last.active : activeMatch, count < 0 ? last.count : count)
     }
 
-    func browser(_ browser: CraBrowser, didUpdateDownload download: CraDownloadInfo) {
-        let state: Download.State? = switch download.state {
-        case .inProgress: .running(fraction: download.totalBytes > 0 ? Double(download.receivedBytes) / Double(download.totalBytes) : nil)
-        case .complete: .done
-        case .cancelled, .interrupted: .failed
-        default: nil
+    func browser(_ browser: CraBrowser, didUpdateDownload info: CraDownloadInfo) {
+        // Every profile counts its own from 1.
+        let id = "\(Self.launch) \(profileID) \(info.identifier)"
+        guard let list = Self.downloading[id]?.list ?? delegate?.downloads else { return }
+        let state: Download.State
+        switch info.state {
+        case .inProgress: state = .running(fraction: info.totalBytes > 0 ? Double(info.receivedBytes) / Double(info.totalBytes) : nil)
+        case .complete: state = .done
+        case .cancelled, .interrupted: state = .failed
+        case .removed:
+            Self.downloading[id] = nil
+            return list.remove(id)
+        @unknown default: return
         }
-        guard let state, !download.fullPath.isEmpty else { return }
-        delegate?.page(self, didUpdate: Download(id: download.identifier, file: URL(fileURLWithPath: download.fullPath), state: state))
+        // Before it has a place, as the page can close while the user picks one.
+        if info.state != .inProgress { Self.downloading[id] = nil } else if Self.downloading[id] == nil { Self.downloading[id] = (list, profileID, []) }
+        guard !info.fullPath.isEmpty else { return }
+        list.update(Download(id: id, file: URL(fileURLWithPath: info.fullPath), source: info.url, profileID: profileID, state: state))
     }
 
     // Keys. Chrome keeps a few shortcuts from pages; every other key goes to the page first.

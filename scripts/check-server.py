@@ -1,7 +1,8 @@
 """Pages for the checks: every path answers with a small page named after it. /sign-in sets cookies, /cookies shows
-the ones it got, and /file is a download. Prints its port."""
+the ones it got, /file is a download, and /slow is one that takes two seconds. Prints its port."""
 import html
 import http.server
+import time
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -15,12 +16,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        if name == "file":
-            self.send_header("Content-Disposition", "attachment; filename=check.html")
+        if name in ("file", "slow"):
+            self.send_header("Content-Disposition", f"attachment; filename={'check' if name == 'file' else name}.html")
         if name == "sign-in":
             self.send_header("Set-Cookie", "login=kept; HttpOnly; SameSite=Lax; Max-Age=86400")
             self.send_header("Set-Cookie", "session=kept; HttpOnly; SameSite=Lax")
         self.end_headers()
+        if name == "slow":
+            self.wfile.write(body[:100])
+            self.wfile.flush()
+            time.sleep(2)
+            body = body[100:]
         self.wfile.write(body)
 
     def log_message(self, *args):

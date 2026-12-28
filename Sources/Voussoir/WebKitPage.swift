@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import VoussoirCore
 import WebKit
 
 /// A page drawn by WebKit, for sites whose protected video or music Chromium can't play. It has its own logins, and Chrome
@@ -319,18 +320,15 @@ extension WebKitPage {
 
 /// Reports one download until it ends, which can be after its page has closed.
 final class DownloadFollower: NSObject, WKDownloadDelegate {
-    static var folder = URL.downloadsDirectory
     private static var running: [ObjectIdentifier: DownloadFollower] = [:]
-    /// Above the numbers Chromium gives its downloads.
-    private static var nextID: UInt32 = 1 << 31
 
     private let page: WebKitPage
-    private weak var delegate: PageDelegate?
+    private let list: Downloads?
     private var item: Download?
 
     private init(page: WebKitPage) {
         self.page = page
-        delegate = page.delegate
+        list = page.delegate?.downloads
     }
 
     static func follow(_ download: WKDownload, of page: WebKitPage) {
@@ -340,17 +338,12 @@ final class DownloadFollower: NSObject, WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
-        let name = URL(filePath: suggestedFilename).lastPathComponent as NSString
+        let name = URL(filePath: suggestedFilename).lastPathComponent
         // Always, because WebKit does not say whether the user or a script started it.
         guard await page.ask("Download “\(name)”?", from: response.url?.host(), button: "Download") else { return nil }
-        var file = Self.folder.appending(path: name as String), number = 1
-        while FileManager.default.fileExists(atPath: file.path) {
-            let numbered = "\(name.deletingPathExtension) (\(number))"
-            file = Self.folder.appending(path: name.pathExtension.isEmpty ? numbered : "\(numbered).\(name.pathExtension)")
-            number += 1
-        }
-        item = Download(id: Self.nextID, file: file, state: .running(fraction: nil))
-        Self.nextID += 1
+        let file = Downloads.claim(name)
+        item = Download(
+            id: UUID().uuidString, file: file, source: response.url?.absoluteString, profileID: page.profileID, state: .running(fraction: nil))
         report()
         return file
     }
@@ -364,7 +357,7 @@ final class DownloadFollower: NSObject, WKDownloadDelegate {
         Self.running[ObjectIdentifier(download)] = nil
     }
 
-    private func report() { if let item { delegate?.page(page, didUpdate: item) } }
+    private func report() { if let item { list?.update(item) } }
 }
 
 /// Keeps the browser's own shortcuts from the page, as Chromium's pages do.

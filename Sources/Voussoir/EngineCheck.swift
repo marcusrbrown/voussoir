@@ -5,7 +5,7 @@ import VoussoirCore
 
 /// What scripts/check-app.sh asks for. In the environment, because AppKit and Chromium both open loose arguments as links.
 struct CheckRequest {
-    enum Kind: String { case engine, ui, blocker, streaming, loginSource = "login-source", logins }
+    enum Kind: String { case engine, ui, downloads, blocker, streaming, loginSource = "login-source", logins }
     let kind: Kind
     /// Where scripts/check-server.py answers.
     let origin: String
@@ -111,6 +111,6 @@ private final class PopupHost: PageDelegate {
     func page(_ page: Page, fits url: String) -> Bool { true }
     func page(_ page: Page, handsOff url: String) {}
     func pageDidClose(_ page: Page) {}
-    func page(_ page: Page, didUpdate download: Download) {}
+    var downloads: Downloads { Downloads(file: nil) }
 }
 #endif

@@ -529,7 +529,7 @@ private struct SpaceSwitcher: View {
     var body: some View {
         HStack(spacing: 2) {
             IconButton("arrow.down.circle", help: "Downloads") { isShowingDownloads = true }
-                .popover(isPresented: $isShowingDownloads) { DownloadsList(downloads: model.downloads) }
+                .popover(isPresented: $isShowingDownloads) { DownloadsList(model: model) }
             Spacer(minLength: 4)
             ScrollView(.horizontal) {
                 HStack(spacing: 2) {
@@ -566,33 +566,55 @@ private struct SpaceSwitcher: View {
     }
 }
 
-private struct DownloadsList: View {
-    let downloads: [Download]
+struct DownloadsList: View {
+    let model: BrowserModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if downloads.isEmpty { Text("No downloads yet").foregroundStyle(.secondary) }
-            ForEach(downloads.prefix(8)) { download in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(download.file.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                        switch download.state {
-                        case .running(let fraction): ProgressView(value: fraction).controlSize(.small)
-                        case .done: Text("Done").font(.caption).foregroundStyle(.secondary)
-                        case .failed: Text("Did not finish").font(.caption).foregroundStyle(.red)
-                        }
-                    }
-                    Spacer()
-                    if download.state == .done {
-                        IconButton("magnifyingglass", help: "Show in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([download.file])
-                        }
+            if model.downloads.items.isEmpty {
+                Text("No downloads yet").foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(model.downloads.items) { DownloadRow(model: model, download: $0) }
                     }
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: 360)
+                .fixedSize(horizontal: false, vertical: true)
+                Button("Clear List") { model.downloads.removeEnded() }
+                    .controlSize(.small)
+                    .disabled(model.downloads.items.allSatisfy(\.isRunning))
             }
         }
         .padding(12)
         .frame(width: 280, alignment: .leading)
+    }
+}
+
+private struct DownloadRow: View {
+    let model: BrowserModel
+    let download: Download
+
+    var body: some View {
+        let isThere = download.state == .done && FileManager.default.fileExists(atPath: download.file.path)
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(download.file.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                switch download.state {
+                case .running(let fraction): ProgressView(value: fraction).controlSize(.small)
+                case .done: Text(isThere ? "Done" : "Moved or deleted").font(.caption).foregroundStyle(.secondary)
+                case .failed: Text("Did not finish").font(.caption).foregroundStyle(.red)
+                }
+            }
+            Spacer()
+            if isThere {
+                IconButton("magnifyingglass", help: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([download.file]) }
+            }
+            if download.state == .failed, model.canRetry(download) {
+                IconButton("arrow.clockwise", help: "Try Again") { model.retry(download) }
+            }
+        }
     }
 }
 

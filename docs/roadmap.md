@@ -17,7 +17,7 @@ A local, token-protected MCP server for Mothership and Panthea: list, open, read
 
 - Peek for links from pinned tabs, tab previews in the switcher
 - In WebKit tabs: ad blocking, and logins brought over from the same profile
-- Private windows, downloads that survive a restart, crashed-page message
+- Private windows, crashed-page message
 - Memory and speed measured against Chrome on the same pages, then a budget in CI
 
 ## Release

@@ -10,7 +10,6 @@ final class BrowserModel {
 
     private(set) var workspace: Workspace
     private(set) var pages: [Tab.ID: Page] = [:]
-    private(set) var downloads: [Download] = []
     var commandBar: CommandBarMode?
     var isSidebarVisible = true
     /// The hidden sidebar lies over the page while the pointer is on it.
@@ -21,6 +20,7 @@ final class BrowserModel {
 
     let favicons: FaviconStore
     let extensions: Extensions
+    let downloads: Downloads
     @ObservationIgnored private let paths: AppPaths
     @ObservationIgnored private let file: WorkspaceFile
     @ObservationIgnored private let webKitStores: WebKitStores
@@ -34,6 +34,7 @@ final class BrowserModel {
         webKitStores = WebKitStores(paths: paths)
         extensions = Extensions(paths: paths, blocksAds: workspace.blocksAds)
         favicons = FaviconStore(folder: paths.root.appending(path: "Favicons", directoryHint: .isDirectory))
+        downloads = Downloads(file: paths.downloads)
         reconcile()
         archiver = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.archiveIdleTabs() }
@@ -236,6 +237,10 @@ final class BrowserModel {
         return true
     }
 
+    /// Whether a download can be got again, with its profile's logins.
+    func canRetry(_ download: Download) -> Bool { download.source != nil && workspace.space(using: download.profileID) != nil }
+    func retry(_ download: Download) { if let source = download.source { open(source, using: download.profileID) } }
+
     /// Opens a link in a space of the profile it came from. Without one, nothing opens: another profile has other logins.
     func open(_ url: String, using profileID: Profile.ID) {
         if let space = workspace.space(using: profileID) { open(url, in: space.id) }
@@ -313,9 +318,4 @@ extension BrowserModel: PageDelegate {
     func page(_ page: Page, handsOff url: String) { if let id = id(of: page) { replacePage(of: id, with: url) } }
 
     func pageDidClose(_ page: Page) { if let id = id(of: page) { close(id) } }
-
-    func page(_ page: Page, didUpdate download: Download) {
-        if let index = downloads.firstIndex(where: { $0.id == download.id }) { downloads[index] = download }
-        else { downloads.insert(download, at: 0) }
-    }
 }

@@ -61,12 +61,6 @@ protocol PageDelegate: AnyObject {
     func page(_ page: Page, handsOff url: String)
     /// The page closed itself.
     func pageDidClose(_ page: Page)
-    func page(_ page: Page, didUpdate download: Download)
-}
-
-struct Download: Identifiable, Equatable {
-    enum State: Equatable { case running(fraction: Double?), done, failed }
-    let id: UInt32
-    let file: URL
-    var state: State
+    /// Where the page's downloads are listed.
+    var downloads: Downloads { get }
 }
