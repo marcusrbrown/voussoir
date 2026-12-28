@@ -311,6 +311,8 @@ jobs:
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
           prompt: ${{ env.TASK_PROMPT }}
           isolate-agent: 'true'
+          trace-endpoint: https://traces.fro.bot/marcusrbrown/v1/traces
+          trace-headers: 'Authorization: Bearer ${{ secrets.FRO_BOT_TRACE_TOKEN }}'
           s3-backup: 'true'
           s3-bucket: ${{ vars.FRO_BOT_S3_BUCKET }}
           aws-region: ${{ vars.FRO_BOT_S3_REGION }}
