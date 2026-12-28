@@ -46,3 +46,27 @@ public struct SearchEngine: Equatable, Sendable {
         return ["http", "https"].contains(url.scheme?.lowercased()) && url.host()?.isEmpty == false
     }
 }
+
+/// The choice of search engine as it is made: one of ours, or an address the user is typing.
+public struct SearchChoice: Equatable, Sendable {
+    /// The one in use. An unfinished address leaves the last good one here.
+    public private(set) var template: String
+    public private(set) var isCustom: Bool
+    public var typed: String { didSet { useTyped() } }
+
+    public init(template: String) {
+        self.template = template
+        isCustom = !SearchEngine.all.contains { $0.template == template }
+        typed = isCustom ? template : ""
+    }
+
+    /// Nil is the typed address.
+    public mutating func pick(_ template: String?) {
+        isCustom = template == nil
+        if let template { self.template = template } else { useTyped() }
+    }
+
+    private mutating func useTyped() {
+        if isCustom, SearchEngine.isUsable(typed) { template = typed }
+    }
+}

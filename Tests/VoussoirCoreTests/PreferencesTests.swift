@@ -44,3 +44,37 @@ import Testing
     #expect(workspace.spaces.map(\.name) == ["Arc"])
     #expect(workspace.preferences == read.preferences && !workspace.blocksAds && workspace.usesWebKit("https://example.com"))
 }
+
+@Test func aTypedSearchAddressIsUsedWheneverItIsPicked() {
+    let own = "https://search.example.com/?q=%s", google = SearchEngine.all[0].template
+    var choice = SearchChoice(template: google)
+    choice.pick(nil)
+    #expect(choice.isCustom && choice.template == google)
+    choice.typed = "https://search.example.com/"
+    #expect(choice.template == google)
+    choice.typed = own
+    #expect(choice.template == own)
+    choice.pick(google)
+    #expect(!choice.isCustom && choice.template == google && choice.typed == own)
+    choice.pick(nil)
+    #expect(choice.isCustom && choice.template == own)
+    #expect(SearchChoice(template: own) == choice)
+}
+
+@Test(arguments: [true, false]) func anImportKeepsWhereTheUsersLinksGo(byRule: Bool) {
+    var workspace = Workspace.fresh()
+    let home = workspace.activeSpaceID
+    if byRule {
+        workspace.routes = [LinkRoute(match: .contains("github.com"), spaceID: home)]
+    } else {
+        workspace.preferences.linkSpaceID = home
+    }
+    let space = Space(name: "Arc", profileID: "Default")
+    var imported = Workspace(profiles: [Profile(id: "Default", name: "Me")], spaces: [space], activeSpaceID: space.id)
+    imported.routes = [LinkRoute(match: .contains("example.org"), spaceID: space.id)]
+    workspace.takeImport(imported)
+    #expect(workspace.spaces.map(\.id) == [home, space.id])
+    #expect(workspace.routedSpace(for: "https://github.com/a") == home)
+    #expect(workspace.routedSpace(for: "https://example.com") == (byRule ? nil : home))
+    #expect(workspace.routedSpace(for: "https://example.org") == space.id)
+}

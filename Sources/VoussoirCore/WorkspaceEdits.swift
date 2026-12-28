@@ -503,10 +503,10 @@ extension Node {
 }
 
 extension Workspace {
-    /// Still as `fresh()` made it, so an import may replace it.
+    /// Still as `fresh()` made it, with nothing that points at its space, so an import may replace it.
     public var isUntouched: Bool {
         spaces.count == 1 && archive.isEmpty && spaces[0].pinned.isEmpty && spaces[0].today.isEmpty
-            && profiles.allSatisfy(\.favorites.isEmpty)
+            && profiles.allSatisfy(\.favorites.isEmpty) && routes.isEmpty && preferences.linkSpaceID == nil
     }
 
     /// Changes the split a tab is a pane of.

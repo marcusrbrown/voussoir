@@ -38,7 +38,7 @@ struct SettingsView: View {
                 LabeledContent("Default browser") {
                     if isDefault { Text("Voussoir").foregroundStyle(.secondary) } else { Button("Make Voussoir the Default", action: becomeDefault) }
                 }
-                SearchPicker(template: preferences.searchTemplate)
+                SearchPicker(preferences: preferences)
                 Toggle("Block ads with uBlock Origin", isOn: Binding { model.workspace.blocksAds } set: { model.setBlocksAds($0) })
             }
             Section("Today tabs") {
@@ -74,31 +74,26 @@ struct SettingsView: View {
 }
 
 private struct SearchPicker: View {
-    @Binding var template: String
-    @State private var isCustom: Bool
-    @State private var typed: String
+    @Binding var preferences: Preferences
+    @State private var choice: SearchChoice
 
-    init(template: Binding<String>) {
-        _template = template
-        let isCustom = !SearchEngine.all.contains { $0.template == template.wrappedValue }
-        _isCustom = State(initialValue: isCustom)
-        _typed = State(initialValue: isCustom ? template.wrappedValue : "")
+    init(preferences: Binding<Preferences>) {
+        _preferences = preferences
+        _choice = State(initialValue: SearchChoice(template: preferences.wrappedValue.searchTemplate))
     }
 
     var body: some View {
-        Picker("Search with", selection: Binding { isCustom ? "" : template } set: { choice in
-            isCustom = choice.isEmpty
-            if !choice.isEmpty { template = choice }
-        }) {
-            ForEach(SearchEngine.all, id: \.template) { Text($0.name).tag($0.template) }
+        Picker("Search with", selection: Binding { choice.isCustom ? nil : choice.template } set: { choice.pick($0) }) {
+            ForEach(SearchEngine.all, id: \.template) { Text($0.name).tag(String?($0.template)) }
             Divider()
-            Text("Another address").tag("")
+            Text("Another address").tag(String?.none)
         }
-        if isCustom {
-            TextField("Address", text: $typed, prompt: Text("https://example.com/search?q=%s"))
-                .onChange(of: typed) { if SearchEngine.isUsable(typed) { template = typed } }
-            if !SearchEngine.isUsable(typed) {
-                Text("Type the engine's address with %s in place of the words.").font(.caption).foregroundStyle(.secondary)
+        .onChange(of: choice.template) { preferences.searchTemplate = choice.template }
+        if choice.isCustom {
+            TextField("Address", text: $choice.typed, prompt: Text("https://example.com/search?q=%s"))
+            if !SearchEngine.isUsable(choice.typed) {
+                Text("Type the engine's address with %s in place of the words. Until then, searches go to \(preferences.searchName).")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
