@@ -34,7 +34,7 @@ scripts/build-app.sh            # debug; or: scripts/build-app.sh release
 open build/Voussoir.app
 ```
 
-To use it every day, `scripts/install-app.sh` builds a release and puts it in `/Applications`. Run it again for a newer one. **Voussoir > About Voussoir** shows the build's number, which is the time it was made.
+`scripts/install-app.sh` builds a release and puts it in `/Applications`. Run it again for a newer one. It warns when the build has no certificate: such a build doesn't protect logins, so don't sign in to real accounts in it. **Voussoir > About Voussoir** shows the build's number, which is the time it was made.
 
 The first build downloads the pinned engine into `vendor/engine` and checks its SHA-256.
 
