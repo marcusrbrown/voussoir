@@ -57,3 +57,5 @@ A successful build is not proof that the engine works. The checks do not cover r
 ## Fro Bot
 
 Automation lives in [.github/workflows/fro-bot.yaml](.github/workflows/fro-bot.yaml). It reviews PRs and runs a daily report at 03:30 UTC; it also responds to `@fro-bot` mentions from owner/members/collaborators. Its PR review verdict is the required approval on `main`; PRs it skips (bot authors, forks) need an owner approval. It runs on Linux, so it cannot build Swift for macOS. Fro Bot never merges or pushes to `main`.
+
+The repository variables `FRO_BOT_MODEL_REVIEW` (PR reviews and PR comments), `FRO_BOT_MODEL_LIGHT` (issues and issue comments) and `FRO_BOT_MODEL_ACT` (schedule and dispatch) choose the model by kind of work. An unset one falls back to `FRO_BOT_MODEL`.
