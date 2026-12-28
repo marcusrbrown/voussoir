@@ -26,7 +26,7 @@ enum LoginCheck {
             }
             do {
                 if request.kind == .loginSource {
-                    let page = Page(url: "\(request.origin)/sign-in", profile: nil)
+                    let page = ChromiumPage(url: "\(request.origin)/sign-in", profile: nil)
                     await loaded(page)
                     let stored = try await page.evaluate("""
                         localStorage.token = 'local'; new Promise(done => { const open = indexedDB.open('db'); \
@@ -38,7 +38,7 @@ enum LoginCheck {
                 } else {
                     print("INFO keychain \(logins.usesKeychain ? "real" : "mock")")
                     check("a signed build uses the Keychain", logins.usesKeychain == Engine.isSignedByTeam, nil)
-                    let page = Page(url: "\(request.origin)/cookies", profile: paths.profile("Profile 1"))
+                    let page = ChromiumPage(url: "\(request.origin)/cookies", profile: paths.profile("Profile 1"))
                     await loaded(page)
                     check("a site gets its login cookie", page.title.contains("login=kept"), page.title)
                     check("and the one meant to last until quitting", page.title.contains("session=kept"), page.title)
@@ -48,7 +48,7 @@ enum LoginCheck {
                         get.onsuccess = () => done(localStorage.token + ' ' + get.result) }; open.onerror = () => done('none') })
                         """) as? String
                     check("what the site stored is there", stored == "local indexed", stored)
-                    let other = Page(url: "\(request.origin)/cookies", profile: nil)
+                    let other = ChromiumPage(url: "\(request.origin)/cookies", profile: nil)
                     await loaded(other)
                     check("the other profile got nothing", !other.title.contains("kept"), other.title)
                 }

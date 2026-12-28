@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs build/Voussoir.app (a debug build) on a throwaway profile and local pages: what the engine can do, the window's
-# main flows, and moving logins between profiles. Pictures of the window go to build/check. With --network it also installs the real uBlock Origin.
+# main flows, and moving logins between profiles. Pictures of the window go to build/check. With --network it also installs the real uBlock Origin
+# and plays a protected stream.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,7 +22,7 @@ trap cleanup EXIT
 until [ -s "$WORK/port" ]; do sleep 0.1; done
 ORIGIN="http://127.0.0.1:$(cat "$WORK/port")"
 
-# check <engine|ui|login-source|logins|blocker>: the app must report no failures, quit by itself and exit 0.
+# check <engine|ui|login-source|logins|blocker|streaming>: the app must report no failures, quit by itself and exit 0.
 check() {
   local name="$1" status=0
   # The windows stay behind others, where Chromium would stop drawing.
@@ -34,6 +35,9 @@ check() {
   if kill -0 "$APP" 2>/dev/null; then echo "FAIL $name did not quit"; kill -9 "$APP"; fi
   wait "$APP" || status=$?
   APP=
+  sed -nE 's/^STORE ([0-9A-F-]{36})$/\1/p' "$OUT/$name.out" | tr 'A-F' 'a-f' | while read -r store; do
+    rm -rf "$HOME/Library/WebKit/dev.mrbro.voussoir/WebsiteDataStore/$store"
+  done
   cat "$OUT/$name.out"
   if [ "$status" != 0 ] || ! grep -q '^DONE failures=0$' "$OUT/$name.out"; then
     echo "$name: exit $status" >&2
@@ -54,4 +58,4 @@ if VOUSSOIR_DATA_DIR="$WORK/broken" VOUSSOIR_CHECK=engine VOUSSOIR_CHECK_ORIGIN=
   exit 1
 fi
 echo "PASS stops when it can't prepare the logins"
-if [ "${1:-}" = --network ]; then check blocker; fi
+if [ "${1:-}" = --network ]; then check blocker; check streaming; fi

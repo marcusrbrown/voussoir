@@ -102,7 +102,7 @@ private struct ExtensionsButton: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .disabled(!item.hasAction || model.currentPage == nil)
+                .disabled(!item.hasAction || !(model.currentPage is ChromiumPage))
             }
             Divider().padding(.vertical, 4)
             Toggle("Block ads with uBlock Origin", isOn: Binding { model.workspace.blocksAds } set: { model.setBlocksAds($0) })
@@ -123,7 +123,7 @@ private struct ExtensionsButton: View {
 
     private func press(_ item: InstalledExtension) {
         isShowing = false
-        guard let page = model.currentPage, let window = page.view.window, let content = window.contentView else { return }
+        guard let page = model.currentPage as? ChromiumPage, let window = page.view.window, let content = window.contentView else { return }
         // SwiftUI's global space starts at the top left of the window's content.
         let anchor = window.convertPoint(toScreen: NSPoint(x: frame.minX, y: content.bounds.height - frame.maxY - 4))
         Task {
@@ -144,6 +144,10 @@ private struct AddressPill: View {
             HStack(spacing: 6) {
                 if url?.scheme == "http" {
                     Image(systemName: "lock.open").foregroundStyle(.orange).help("This page is not encrypted")
+                }
+                if model.currentPage is WebKitPage {
+                    Image(systemName: "safari").foregroundStyle(.secondary)
+                        .help("This site plays in Safari's engine. It has its own logins, and extensions don't run here.")
                 }
                 Text(url.map { $0.host()?.replacing(/^www\./, with: "") ?? $0.absoluteString } ?? "Search or enter an address")
                     .foregroundStyle(url == nil ? .secondary : .primary)

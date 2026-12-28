@@ -81,9 +81,24 @@ extension LittleWindowController: PageDelegate {
     func page(_ page: Page, opensTab url: String, inBackground: Bool) { model.open(url, using: page.profileID) }
 
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
-        let host = model.popupPage(profileID: page.profileID)
+        if page is ChromiumPage, model.workspace.usesWebKit(url) {
+            model.open(url, using: page.profileID)
+            return nil
+        }
+        let host = model.popupPage(openedBy: page)
         _ = LittleWindowController(page: host, model: model)
         return host
+    }
+
+    func page(_ page: Page, handsOff url: String) -> Bool {
+        guard model.workspace.usesWebKit(url) else { return false }
+        // The page is still asking, so it can't go yet.
+        Task {
+            let next = LittleWindowController(page: model.pageForLittleWindow(url, profileID: page.profileID), model: model)
+            if let frame = window?.frame { next.window?.setFrame(frame, display: true) }
+            close()
+        }
+        return true
     }
 
     func pageDidClose(_ page: Page) { close() }

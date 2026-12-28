@@ -110,7 +110,7 @@ final class Extensions {
     // MARK: Buttons
 
     /// Presses an extension's toolbar button for a page. A popup it opens hangs from `anchor`, its top left on the screen.
-    func press(_ extensionID: String, on page: Page, anchor: NSPoint) async throws {
+    func press(_ extensionID: String, on page: ChromiumPage, anchor: NSPoint) async throws {
         let id = try await page.targetID()
         let targets = try await Self.call("Target.getTargets", ["filter": [["type": "tab"], ["type": "page"]]])["targetInfos"] as? [[String: Any]] ?? []
         // The engine presses the button for the profile's active tab, whichever of its tabs this names.
