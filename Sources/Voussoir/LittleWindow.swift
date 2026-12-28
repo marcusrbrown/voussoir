@@ -95,7 +95,7 @@ extension LittleWindowController: PageDelegate {
     }
 
     func pageDidClose(_ page: Page) { close() }
-    func page(_ page: Page, didUpdate download: Download) { model.page(page, didUpdate: download) }
+    var downloads: Downloads { model.downloads }
 }
 
 private struct LittleHeader: View {

@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller = MainWindowController(model: model)
         Menus.install(model: model, app: self)
         CraEngineRuntime.setStrayPageHandler { [weak model] url, profile in model?.open(url, using: profile ?? Profile.defaultID) }
-        CraEngineRuntime.setSaveAsDownloadDestinationHandler { _, name, _, done in Self.chooseDestination(name, done) }
+        CraEngineRuntime.setSaveAsDownloadDestinationHandler { _, name, saveAs, done in Downloads.choosePlace(for: name, saveAs: saveAs, done) }
         CraEngineRuntime.setRelaunchHandler { [weak self] urls in
             self?.showMainWindow()
             urls.forEach { self?.openExternal($0) }
@@ -141,14 +141,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.runModal()
     }
 
-    /// The engine only asks when the user chose "Save As" or to be asked every time; other downloads go to Downloads.
-    private static func chooseDestination(_ name: String, _ done: @escaping (String?) -> Void) {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = name
-        panel.directoryURL = .downloadsDirectory
-        panel.begin { done($0 == .OK ? panel.url?.path : nil) }
-    }
-
     // MARK: NSApplicationDelegate
 
     func application(_ application: NSApplication, open urls: [URL]) { urls.forEach { openExternal($0.absoluteString) } }
@@ -160,6 +152,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         model?.save()
-        return .terminateNow
+        guard model?.downloads.isRunning == true else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Quit while a download is running?"
+        alert.informativeText = "It will stop. You can start it again from the list of downloads."
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 }

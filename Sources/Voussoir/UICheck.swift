@@ -234,8 +234,8 @@ enum UICheck {
         _ = try? await model.currentPage?.evaluate("window.close()")
         check("and can close itself", await until { model.selectedTab?.title != "Page popup" }, model.selectedTab?.title)
 
-        DownloadFollower.folder = folder.appending(path: "downloads", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: DownloadFollower.folder, withIntermediateDirectories: true)
+        Downloads.folder = folder.appending(path: "downloads", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: Downloads.folder, withIntermediateDirectories: true)
         weak var closed: WKWebView?
         let window = NSApp.windows.first { $0.contentView is MainView }
         /// Answers the question a download asks. False when none comes.
@@ -248,19 +248,19 @@ enum UICheck {
             model.open("\(site)/file")
             closed = (model.currentPage as? WebKitPage)?.web
             check("a download asks first", await answer(true), nil)
-            _ = await until { model.downloads.count == count }
+            _ = await until { model.downloads.items.count == count }
             model.closeSelected()
         }
         check("a closed page is gone", await until { closed == nil }, nil)
-        let saved = await until { model.downloads.filter { $0.state == .done }.count == 2 }
-        check("downloads from WebKit finish after their tab closes", saved, model.downloads)
-        check("and don't replace each other", Set(model.downloads.map(\.file.lastPathComponent)) == ["check.html", "check (1).html"], model.downloads)
+        let saved = await until { model.downloads.items.filter { $0.state == .done }.count == 2 }
+        check("downloads from WebKit finish after their tab closes", saved, model.downloads.items)
+        check("and don't replace each other", Set(model.downloads.items.map(\.file.lastPathComponent)) == ["check.html", "check (1).html"], model.downloads.items)
         model.open("\(origin)/sender")
         _ = await until { model.selectedTab?.title == "Page sender" }
         _ = try? await model.currentPage?.evaluate("void (location.href = '\(site)/file')")
         check("so does one that a Chromium page led to", await answer(false), nil)
         try? await Task.sleep(for: .milliseconds(300))
-        check("and no means no", model.downloads.count == 2 && window?.attachedSheet == nil, model.downloads)
+        check("and no means no", model.downloads.items.count == 2 && window?.attachedSheet == nil, model.downloads.items)
 
         model.open("\(origin)/start")
         _ = await until { model.selectedTab?.title == "Page start" }
@@ -422,7 +422,7 @@ enum UICheck {
         _ = NSApp.mainMenu!.performKeyEquivalent(with: event)
     }
 
-    private static func limit() {
+    static func limit() {
         Task {
             try await Task.sleep(for: .seconds(110))
             print("FAIL stuck")
@@ -451,7 +451,7 @@ enum UICheck {
             .write(to: icons.appending(path: "b9ece18c950afbfa6b0fdbfa4ff731d3"))
     }
 
-    private static func until(seconds: Int = 5, _ condition: @MainActor () -> Bool) async -> Bool {
+    static func until(seconds: Int = 5, _ condition: @MainActor () -> Bool) async -> Bool {
         for _ in 0..<(seconds * 20) {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(50))
@@ -484,11 +484,15 @@ enum UICheck {
             }
             return true
         }
-        guard let tiff = result.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+        save(result, to: file)
+    }
+
+    static func save(_ image: NSImage, to file: URL) {
+        guard let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
         try? png.write(to: file)
     }
 
-    private static func drawing(of view: NSView) -> NSImage {
+    static func drawing(of view: NSView) -> NSImage {
         let image = NSImage(size: view.bounds.size)
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return image }
         view.cacheDisplay(in: view.bounds, to: bitmap)
