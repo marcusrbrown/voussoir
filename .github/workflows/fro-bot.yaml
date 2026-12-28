@@ -263,6 +263,23 @@ jobs:
           # hand the agent the token it deliberately withholds.
           persist-credentials: false
 
+      - name: Resolve the agent model
+        id: agent-model
+        uses: fro-bot/.github/.github/actions/agent-model@bbe9e8446cfb778460fb4b1c60b54472bf15fd34
+        with:
+          tier: >-
+            ${{
+              ((github.event_name == 'pull_request' ||
+                github.event_name == 'pull_request_review_comment' ||
+                (github.event_name == 'issue_comment' && github.event.issue.pull_request != null)) && 'review')
+              || ((github.event_name == 'issues' || github.event_name == 'issue_comment') && 'light')
+              || 'act'
+            }}
+          review: ${{ vars.FRO_BOT_MODEL_REVIEW }}
+          act: ${{ vars.FRO_BOT_MODEL_ACT }}
+          light: ${{ vars.FRO_BOT_MODEL_LIGHT }}
+          fallback: ${{ vars.FRO_BOT_MODEL }}
+
       - name: Run Fro Bot
         id: fro-bot-agent
         uses: fro-bot/agent@e820161ef383fd6284f45358b68fe110a5786023 # v0.173.0
@@ -282,7 +299,7 @@ jobs:
           # .github and scripts/ stay out of reach.
           brokered-push-extra-paths: Sources,Tests
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
-          model: ${{ vars.FRO_BOT_MODEL }}
+          model: ${{ steps.agent-model.outputs.model }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
           prompt: ${{ env.TASK_PROMPT }}
           # The schedule needs branch-pr so autohealing fixes can push PR
