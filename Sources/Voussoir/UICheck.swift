@@ -47,6 +47,7 @@ enum UICheck {
 
             model.select(id("news"))
             check("a chosen tab paints", await painted(model.currentPage))
+            check("outside the window's material, which would lighten it", model.currentPage?.view.effectiveAppearance.allowsVibrancy == false)
             check("the page names its tab", await until { model.selectedTab?.title == "Page news" }, model.selectedTab?.title)
             await picture("2-tab")
 
