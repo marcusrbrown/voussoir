@@ -96,6 +96,7 @@ enum Menus {
                 app.showFrontWindow()
                 model.commandBar = .newTab
             },
+            command("New Window", "n") { app.openNewWindow() },
             command("New Private Window", "n", [.command, .shift]) { app.openPrivateWindow() },
             command("Open Address…", "l") {
                 app.showFrontWindow()

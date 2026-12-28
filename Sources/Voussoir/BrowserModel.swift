@@ -2,68 +2,51 @@ import AppKit
 import CraEngine
 import Observation
 import VoussoirCore
-import WebKit
 
-/// The open window's state: the saved workspace and the live pages behind its tabs.
+/// One window's state. The tabs are the session's, and which space and tab are shown is the window's own.
 @Observable
 final class BrowserModel {
     enum CommandBarMode { case newTab, editAddress }
 
+    let session: Session
+    /// The session's tabs, with the space and tabs this window has selected.
     private(set) var workspace: Workspace
-    private(set) var pages: [Tab.ID: Page] = [:]
     // One bar at a time, as only one can have the keyboard.
     var commandBar: CommandBarMode? { didSet { if commandBar != nil { isFinding = false } } }
-    var isSidebarVisible = true
+    var isSidebarVisible: Bool { didSet { session.scheduleSave() } }
     /// The hidden sidebar lies over the page while the pointer is on it.
     var isSidebarPeeking = false
     var isFinding = false { didSet { if isFinding { commandBar = nil } } }
     /// The row whose name is being edited.
     var renaming: UUID?
+    /// Where the window is on the desktop, and whether the user has it full screen.
+    @ObservationIgnored var frame: CGRect? { didSet { if frame != oldValue { session.scheduleSave() } } }
+    @ObservationIgnored var isFullScreen = false { didSet { if isFullScreen != oldValue { session.scheduleSave() } } }
 
-    let favicons: FaviconStore
-    let extensions: Extensions
-    let downloads: Downloads
-    /// A private window's model saves nothing, and its pages keep their data in memory until the last such window closes.
-    let isPrivate: Bool
-    /// Opens a private window with a link.
-    @ObservationIgnored var openPrivately: (String) -> Void = { _ in }
-    @ObservationIgnored private let paths: AppPaths
-    /// Nil in a private window.
-    @ObservationIgnored private let file: WorkspaceFile?
-    @ObservationIgnored private let webKitStore: (Profile.ID) -> WKWebsiteDataStore
-    @ObservationIgnored private var pendingSave: Task<Void, Never>?
-    @ObservationIgnored private var archiver: Timer?
-
-    init(workspace: Workspace, paths: AppPaths) {
-        self.workspace = workspace
-        self.paths = paths
-        isPrivate = false
-        file = WorkspaceFile(url: paths.workspace)
-        let stores = WebKitStores(paths: paths)
-        webKitStore = { WKWebsiteDataStore(forIdentifier: stores.id(for: $0)) }
-        extensions = Extensions(paths: paths, blocksAds: workspace.blocksAds)
-        favicons = FaviconStore(folder: paths.root.appending(path: "Favicons", directoryHint: .isDirectory))
-        downloads = Downloads(file: paths.downloads)
-        reconcile()
-        archiver = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.archiveIdleTabs() }
-        }
+    /// Adds a window to the session, as it was saved.
+    init(_ workspace: Workspace, in session: Session, view: WindowView? = nil) {
+        self.session = session
+        self.workspace = view.map(workspace.shown) ?? workspace
+        isSidebarVisible = view?.isSidebarVisible ?? true
+        frame = view?.frame
+        isFullScreen = view?.isFullScreen ?? false
+        session.add(self)
     }
 
-    /// For a private window opened from `main`, with `store` for its WebKit pages.
-    init(privateFrom main: BrowserModel, store: WKWebsiteDataStore) {
-        workspace = main.workspace.forPrivateWindow()
-        paths = main.paths
-        isPrivate = true
-        openPrivately = main.openPrivately
-        file = nil
-        webKitStore = { _ in store }
-        extensions = main.extensions
-        favicons = FaviconStore(folder: nil)
-        downloads = Downloads(file: nil)
+    /// What is saved of the window.
+    var view: WindowView {
+        var view = WindowView(workspace)
+        (view.frame, view.isFullScreen, view.isSidebarVisible) = (frame, isFullScreen, isSidebarVisible)
+        return view
     }
 
     // MARK: Reading
+
+    var pages: [Tab.ID: Page] { session.pages }
+    var favicons: FaviconStore { session.favicons }
+    var extensions: Extensions { session.extensions }
+    var downloads: Downloads { session.downloads }
+    var isPrivate: Bool { session.isPrivate }
 
     /// The tabs on screen: the selected one, or every pane of its split.
     var visibleTabs: [Tab] {
@@ -72,35 +55,40 @@ final class BrowserModel {
     }
 
     var selectedTab: Tab? { workspace.activeSpace.selectedTabID.flatMap(workspace.tab) }
+    /// The selected tab's page, which another window may be drawing.
     var currentPage: Page? { workspace.activeSpace.selectedTabID.flatMap { pages[$0] } }
+
+    /// Whether this window draws a tab's page, rather than another one that shows it too.
+    func draws(_ id: Tab.ID) -> Bool { session.holder(of: id) === self }
+    /// The page has asked for the whole window, and this is the window.
+    var isPageFullscreen: Bool { currentPage?.isFullscreen == true && workspace.activeSpace.selectedTabID.map(draws) == true }
 
     // MARK: Changing
 
-    /// Every change goes through here, so pages and the saved file always follow the workspace.
+    /// Every change goes through here, so pages, other windows and the saved file always follow the workspace.
     @discardableResult
     private func edit<Result>(_ change: (inout Workspace) -> Result) -> Result {
         let result = change(&workspace)
-        reconcile()
-        scheduleSave()
+        session.changed(by: self)
         return result
     }
 
-    private func reconcile() {
-        // A page whose tab is gone, changed profile, or belongs to a profile no space shows.
-        for (id, page) in pages where workspace.profileID(of: id) != page.profileID || workspace.space(using: page.profileID) == nil {
-            unload(id)
-        }
-        for tab in visibleTabs where pages[tab.id] == nil {
-            pages[tab.id] = makePage(url: tab.url, profileID: workspace.profileID(of: tab.id)!)
-        }
+    /// Another window changed the tabs.
+    func follow(_ changed: Workspace) {
+        let new = changed.shown(like: workspace)
+        if new != workspace { workspace = new }
     }
 
-    /// The address picks the engine. A popup without one gets its opener's, or the two could not talk.
+    /// Gives the page the keyboard, if it is this window's.
+    func focusPage() {
+        guard let id = workspace.activeSpace.selectedTabID, draws(id), let page = currentPage else { return }
+        // Still in the window it comes from, which focusing it would bring forward.
+        if let holder = page.view.window?.windowController as? MainWindowController, holder.model !== self { page.view.removeFromSuperview() }
+        page.focus()
+    }
+
     private func makePage(url: String?, profileID: Profile.ID, openedBy opener: Page? = nil) -> Page {
-        if url.map(workspace.usesWebKit) ?? (opener is WebKitPage) {
-            return WebKitPage(url: url, profileID: profileID, store: webKitStore(profileID), delegate: self)
-        }
-        return ChromiumPage(url: url, profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), isPrivate: isPrivate, delegate: self)
+        session.makePage(url: url, profileID: profileID, openedBy: opener, for: self)
     }
 
     /// Whether a page of the engine it has can go to `url`.
@@ -108,25 +96,12 @@ final class BrowserModel {
 
     /// Shows an address in the tab with a new page, which gets the engine for it.
     private func replacePage(of id: Tab.ID, with url: String) {
-        unload(id)
+        session.unload(id)
         edit { $0.updateTab(id) { $0.url = url } }
-        if id == workspace.activeSpace.selectedTabID { currentPage?.focus() }
+        if id == workspace.activeSpace.selectedTabID { focusPage() }
     }
 
-    private func unload(_ id: Tab.ID) {
-        guard let page = pages.removeValue(forKey: id) else { return }
-        page.delegate = nil
-        page.close()
-    }
-
-    /// Closes every page and stops their downloads, as a private window does when it closes.
-    func end() {
-        ChromiumPage.stopDownloads(in: downloads)
-        DownloadFollower.stopDownloads(in: downloads)
-        pages.keys.forEach(unload)
-    }
-
-    private func id(of page: Page) -> Tab.ID? { pages.first { $0.value === page }?.key }
+    private func id(of page: Page) -> Tab.ID? { session.id(of: page) }
 
     // MARK: Tabs
 
@@ -145,19 +120,19 @@ final class BrowserModel {
             open(url)
         }
         commandBar = nil
-        currentPage?.focus()
+        focusPage()
     }
 
     func select(_ id: Tab.ID) {
         edit { $0.select(id) }
-        currentPage?.focus()
+        focusPage()
     }
 
     func close(_ id: Tab.ID) {
         edit { $0.close(id) }
-        unload(id)
-        // A favorite or pinned tab can still be on screen as a pane of a split.
-        reconcile()
+        session.unload(id)
+        // A favorite or pinned tab can still be on screen, as a pane of a split or in another window.
+        session.reconcile()
     }
 
     func closeSelected() { if let id = workspace.activeSpace.selectedTabID { close(id) } }
@@ -179,10 +154,13 @@ final class BrowserModel {
 
     func togglePin(_ id: Tab.ID) { edit { $0.togglePin(id) } }
     func addToFavorites(_ id: Tab.ID) { edit { w in _ = w.profileID(of: id).map { w.move(id, to: .favorites($0)) } } }
+    #if DEBUG
+    func updateTab(_ id: Tab.ID, _ change: (inout Tab) -> Void) { edit { $0.updateTab(id, change) } }
+    #endif
     func rename(_ id: Tab.ID, to name: String) { edit { $0.updateTab(id) { $0.name = name.isEmpty ? nil : name } } }
     func delete(_ id: UUID) { edit { $0.delete(id) } }
     func clearToday() {
-        let keep = visibleTabs.map(\.id)
+        let keep = session.visibleTabIDs
         let ids = workspace.activeSpace.today.flatMap(\.tabs).map(\.id).filter { !keep.contains($0) }
         edit { w in ids.forEach { w.close($0) } }
     }
@@ -204,8 +182,10 @@ final class BrowserModel {
 
     func archiveIdleTabs() {
         guard let hours = workspace.preferences.archiveAfterHours else { return }
-        let audible = Set(pages.filter { $0.value.isAudible }.keys)
-        edit { _ = $0.archiveIdle(for: TimeInterval(hours) * 3600, keep: audible) }
+        // A tab stays while a window has it selected in any space.
+        let selected = session.windows.flatMap { $0.workspace.spaces.compactMap(\.selectedTabID) }
+        let inUse = session.visibleTabIDs.union(selected).union(pages.filter { $0.value.isAudible }.keys)
+        edit { _ = $0.archiveIdle(for: TimeInterval(hours) * 3600, keep: inUse) }
     }
 
     // MARK: Folders and spaces
@@ -217,7 +197,7 @@ final class BrowserModel {
     func show(_ space: Space.ID) {
         guard workspace.space(space) != nil else { return }
         edit { $0.activeSpaceID = space }
-        currentPage?.focus()
+        focusPage()
     }
 
     func stepSpace(by offset: Int) {
@@ -281,7 +261,7 @@ final class BrowserModel {
         guard let target = wanted ?? workspace.space(using: page.profileID) else { return false }
         page.delegate = self
         let id = workspace.open(page.url, in: target.id, select: false)
-        pages[id] = page
+        session.keep(page, for: id)
         edit {
             $0.updateTab(id) { $0.title = page.title }
             $0.select(id)
@@ -294,22 +274,6 @@ final class BrowserModel {
     /// In the active space's profile, unless another page passes on its own.
     func pageForLittleWindow(_ url: String, profileID: Profile.ID? = nil) -> Page {
         makePage(url: url, profileID: profileID ?? workspace.activeSpace.profileID)
-    }
-
-    // MARK: Saving
-
-    private func scheduleSave() {
-        guard file != nil, pendingSave == nil else { return }
-        pendingSave = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            self?.save()
-        }
-    }
-
-    func save() {
-        pendingSave?.cancel()
-        pendingSave = nil
-        do { try file?.save(workspace) } catch { NSLog("Voussoir: could not save the workspace: %@", "\(error)") }
     }
 }
 
@@ -339,13 +303,17 @@ extension BrowserModel: PageDelegate {
         guard let opener = id(of: page), let space = workspace.space(using: page.profileID) else { return nil }
         let host = popupPage(openedBy: page)
         let id = workspace.open(url, in: space.id, after: opener, select: false)
-        pages[id] = host
+        session.keep(host, for: id)
         edit { if !inBackground { $0.select(id) } }
         return host
     }
 
-    func page(_ page: Page, opensWindow url: String, isPrivate: Bool) {
-        if isPrivate { openPrivately(url) } else { LittleWindowController.show(url, model: self, profileID: page.profileID) }
+    func page(_ page: Page, opensWindow url: String, _ kind: LinkWindow) {
+        switch kind {
+        case .new: session.openWindow(url, page.profileID)
+        case .little: LittleWindowController.show(url, model: self, profileID: page.profileID)
+        case .privately: session.openPrivately(url)
+        }
     }
 
     func page(_ page: Page, handsOff url: String) { if let id = id(of: page) { replacePage(of: id, with: url) } }

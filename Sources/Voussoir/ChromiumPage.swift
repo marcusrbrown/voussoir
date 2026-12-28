@@ -82,6 +82,13 @@ final class ChromiumPage: NSObject, Page {
         browser.close()
     }
 
+    func picture() async -> CGImage? {
+        guard browser.pictureSize != .zero else { return nil }
+        return await withCheckedContinuation { done in
+            browser.copyPicture(in: NSRect(origin: .zero, size: browser.pictureSize), pixels: .zero) { done.resume(returning: $0?.copy()) }
+        }
+    }
+
     /// Chromium's zoom levels are powers of 1.2; 0 is 100 %.
     func zoom(by steps: Double?) { browser.setZoomLevel(steps.map { browser.zoomLevel() + $0 } ?? 0) }
 
@@ -168,7 +175,7 @@ extension ChromiumPage: CraBrowserDelegate {
     }
 
     func browser(_ browser: CraBrowser, requestsWindowWithURL url: String, kind: CraLinkWindow) {
-        delegate?.page(self, opensWindow: url, isPrivate: kind == .incognito || browser.isIncognito)
+        delegate?.page(self, opensWindow: url, kind == .incognito || browser.isIncognito ? .privately : kind == .new ? .new : .little)
     }
 
     func browser(_ browser: CraBrowser, popupHostForURL url: String, inBackground background: Bool) -> CraBrowser? {

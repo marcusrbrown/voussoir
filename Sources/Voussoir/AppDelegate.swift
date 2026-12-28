@@ -6,8 +6,10 @@ import WebKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let paths: AppPaths
     let logins: LoginStorage
-    private(set) var model: BrowserModel?
-    private var controller: MainWindowController?
+    private var session: Session?
+    /// The normal window used last.
+    var model: BrowserModel? { session?.current }
+    private(set) var windows: [MainWindowController] = []
     /// Links that arrived before the engine was ready.
     private var waiting: [String] = []
 
@@ -15,20 +17,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     init(paths: AppPaths, logins: LoginStorage) { (self.paths, self.logins) = (paths, logins) }
 
+    // MARK: Windows
+
     /// The browser window the user was in last. Settings or a page's developer tools can be in front of it.
-    private var front: MainWindowController? { lastPrivate ?? controller }
-    /// Nil once the main window or a little one was in front after it.
+    private var front: MainWindowController? { lastPrivate ?? main }
+    private var main: MainWindowController? { windows.first { $0.model === session?.current } }
+    /// Nil once a normal window or a little one was in front after it.
     private weak var lastPrivate: MainWindowController?
 
     @objc private func windowBecameMain(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
-        if let controller = privateWindows.first(where: { $0.window === window }) { lastPrivate = controller }
-        else if window === mainWindow || window.delegate is LittleWindowController { lastPrivate = nil }
+        if let controller = privateWindows.first(where: { $0.window === window }) { return lastPrivate = controller }
+        if let controller = windows.first(where: { $0.window === window }) { session?.use(controller.model) }
+        else if !(window.delegate is LittleWindowController) { return }
+        lastPrivate = nil
     }
 
     var frontWindow: NSWindow? { front?.window }
     var frontModel: BrowserModel? { front?.model }
-    var mainWindow: NSWindow? { controller?.window }
+    var mainWindow: NSWindow? { main?.window }
+
+    /// Another window on the same tabs: as large as the one in front, or full screen like it, with nothing open yet.
+    /// A link opens in a space of its profile.
+    func openNewWindow(_ link: (url: String, profileID: Profile.ID)? = nil, inBackground: Bool = false) {
+        guard let session, let front else { return }
+        if let mainWindow, !mainWindow.isVisible, !mainWindow.isMiniaturized {
+            // The last one was closed, and waits to be shown again.
+            showMainWindow()
+        } else {
+            let model = BrowserModel(session.current.workspace.withNothingSelected(), in: session)
+            model.isSidebarVisible = front.model.isSidebarVisible
+            model.frame = front.model.frame?.cascaded(on: NSScreen.screens.map(\.visibleFrame))
+            let controller = MainWindowController(model: model, app: self)
+            windows.append(controller)
+            show(controller, inFullScreen: front.model.isFullScreen, inBackground: inBackground)
+        }
+        if let link { session.current.open(link.url, using: link.profileID) } else { session.current.commandBar = .newTab }
+    }
+
+    private func show(_ controller: MainWindowController, inFullScreen: Bool, inBackground: Bool) {
+        guard !inBackground else {
+            controller.window?.orderBack(nil)
+            return controller.model.isFullScreen = inFullScreen
+        }
+        controller.window?.makeKeyAndOrderFront(nil)
+        if inFullScreen { Task { await controller.enterFullScreen() } }
+    }
+
+    func windowEnded(_ controller: MainWindowController) {
+        guard controller.model.isPrivate else { return windows.removeAll { $0 === controller } }
+        privateWindows.removeAll { $0 === controller }
+        if lastPrivate === controller { lastPrivate = nil }
+        guard privateWindows.isEmpty else { return }
+        privateStore = nil
+        privateSession.end()
+    }
 
     private(set) var privateWindows: [MainWindowController] = []
     /// What the open private windows' WebKit pages share.
@@ -45,25 +88,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showPrivateWindow(_ url: String?, inBackground: Bool) {
-        guard let model else { return }
+        guard let session, let front else { return }
         let store = privateStore ?? .nonPersistent()
         privateStore = store
-        let previous = privateWindows.last?.window
-        weak var opened: MainWindowController?
-        let controller = MainWindowController(model: BrowserModel(privateFrom: model, store: store)) { [weak self] in
-            guard let self else { return }
-            privateWindows.removeAll { $0 === opened }
-            if lastPrivate === opened { lastPrivate = nil }
-            guard privateWindows.isEmpty else { return }
-            privateStore = nil
-            privateSession.end()
-        }
-        opened = controller
+        let model = BrowserModel(session.current.workspace.forPrivateWindow(), in: Session(privateFrom: session, store: store))
+        model.frame = front.model.frame?.cascaded(on: NSScreen.screens.map(\.visibleFrame))
+        let controller = MainWindowController(model: model, app: self)
         privateWindows.append(controller)
-        if let frame = previous?.frame { controller.window?.setFrameOrigin(NSPoint(x: frame.minX + 24, y: frame.minY - 24)) }
-        if let url { controller.model.open(url) } else { controller.model.commandBar = .newTab }
-        if inBackground { controller.window?.orderBack(nil) } else { controller.window?.makeKeyAndOrderFront(nil) }
-        model.extensions.allowBlockerInPrivate()
+        if let url { model.open(url) } else { model.commandBar = .newTab }
+        show(controller, inFullScreen: front.model.isFullScreen, inBackground: inBackground)
+        session.extensions.allowBlockerInPrivate()
     }
 
     /// The engine is up: load the workspace and show the window. Checks run in the background, behind other apps.
@@ -74,12 +108,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             report("Voussoir can't read its saved tabs", "\(paths.workspace.path): \(error.localizedDescription)")
             return Engine.quit()
         }
-        let workspace = if case .workspace(let saved) = loaded { saved } else { Workspace.fresh() }
+        let (workspace, views) = if case .workspace(let saved, let windows) = loaded { (saved, windows) } else { (Workspace.fresh(), []) }
         ChromiumPage.watchForCrashes()
-        let model = BrowserModel(workspace: workspace, paths: paths)
-        self.model = model
-        model.openPrivately = { [weak self] in self?.openPrivateWindow($0) }
-        controller = MainWindowController(model: model)
+        let session = Session(paths: paths, blocksAds: workspace.blocksAds)
+        self.session = session
+        session.openPrivately = { [weak self] in self?.openPrivateWindow($0) }
+        session.openWindow = { [weak self] in self?.openNewWindow(($0, $1)) }
+        for view in views.isEmpty ? [nil] : views.map(Optional.init) {
+            windows.append(MainWindowController(model: BrowserModel(workspace, in: session, view: view), app: self))
+        }
         Menus.install(app: self)
         NotificationCenter.default.addObserver(self, selector: #selector(windowBecameMain), name: NSWindow.didBecomeMainNotification, object: nil)
         CraEngineRuntime.setStrayPageHandler { [weak self] url, profile in
@@ -92,11 +129,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             urls.forEach { self?.openExternal($0) }
         }
         if inBackground {
-            controller?.window?.orderBack(nil)
+            windows.forEach { $0.window?.orderBack(nil) }
         } else {
             NSApp.setActivationPolicy(.regular)
+            windows.forEach { $0.window?.orderFront(nil) }
             showMainWindow()
             NSApp.activate()
+            let fullScreen = windows.filter(\.model.isFullScreen), last = mainWindow
+            if !fullScreen.isEmpty {
+                Task {
+                    // One after another, as macOS refuses a second while it moves the first.
+                    for controller in fullScreen { await controller.enterFullScreen() }
+                    last?.makeKeyAndOrderFront(nil)
+                }
+            }
         }
         waiting.forEach(openExternal)
         waiting = []
@@ -109,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showFrontWindow() { frontWindow?.makeKeyAndOrderFront(nil) }
-    func showMainWindow() { controller?.window?.makeKeyAndOrderFront(nil) }
+    func showMainWindow() { mainWindow?.makeKeyAndOrderFront(nil) }
 
     func importFromArc() {
         guard let model, let window = mainWindow else { return }
@@ -164,7 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 try await Task.detached { try logins.stageImport(from: userData, profiles: profiles, key: LoginKey(secret: LoginSecret.arc())) }.value
             } catch { return report(title, error.localizedDescription) }
-            model.save()
+            model.session.save()
             Engine.relaunch()
         }
     }
@@ -208,8 +254,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        model?.save()
-        guard ([model].compactMap { $0 } + privateWindows.map(\.model)).contains(where: \.downloads.isRunning) else { return .terminateNow }
+        session?.save()
+        guard ([session].compactMap { $0 } + privateWindows.map(\.model.session)).contains(where: \.downloads.isRunning) else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit while a download is running?"
         alert.informativeText = "It will stop."

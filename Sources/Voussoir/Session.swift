@@ -1,0 +1,153 @@
+import AppKit
+import Observation
+import VoussoirCore
+import WebKit
+
+/// What windows share: the tabs, the live pages behind them, and what is saved. Each private window has one of its own.
+@Observable
+final class Session {
+    private(set) var pages: [Tab.ID: Page] = [:]
+    /// The open windows, in the order they were used. The last normal one stays when it is closed, out of sight.
+    private(set) var windows: [BrowserModel] = []
+
+    let favicons: FaviconStore
+    let extensions: Extensions
+    let downloads: Downloads
+    /// Nothing is saved, and pages keep their data in memory until the last private window closes.
+    let isPrivate: Bool
+    /// Opens a private window with a link.
+    @ObservationIgnored var openPrivately: (String) -> Void = { _ in }
+    /// Opens another window with a link, in a space of its profile.
+    @ObservationIgnored var openWindow: (String, Profile.ID) -> Void = { _, _ in }
+    @ObservationIgnored private let paths: AppPaths
+    /// Nil in a private window.
+    @ObservationIgnored private let file: WorkspaceFile?
+    @ObservationIgnored private let webKitStore: (Profile.ID) -> WKWebsiteDataStore
+    @ObservationIgnored private var pendingSave: Task<Void, Never>?
+    @ObservationIgnored private var archiver: Timer?
+
+    init(paths: AppPaths, blocksAds: Bool) {
+        self.paths = paths
+        isPrivate = false
+        file = WorkspaceFile(url: paths.workspace)
+        let stores = WebKitStores(paths: paths)
+        webKitStore = { WKWebsiteDataStore(forIdentifier: stores.id(for: $0)) }
+        extensions = Extensions(paths: paths, blocksAds: blocksAds)
+        favicons = FaviconStore(folder: paths.root.appending(path: "Favicons", directoryHint: .isDirectory))
+        downloads = Downloads(file: paths.downloads)
+        archiver = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.current.archiveIdleTabs() }
+        }
+    }
+
+    /// For a private window opened from `main`, with `store` for its WebKit pages.
+    init(privateFrom main: Session, store: WKWebsiteDataStore) {
+        paths = main.paths
+        isPrivate = true
+        openPrivately = main.openPrivately
+        file = nil
+        webKitStore = { _ in store }
+        extensions = main.extensions
+        favicons = FaviconStore(folder: nil)
+        downloads = Downloads(file: nil)
+    }
+
+    // MARK: Windows
+
+    /// The window used last.
+    var current: BrowserModel { windows.last! }
+
+    func add(_ window: BrowserModel) {
+        windows.append(window)
+        reconcile()
+        scheduleSave()
+    }
+
+    /// The user is in this window now, so the pages it shows are drawn here.
+    func use(_ window: BrowserModel) {
+        guard window !== windows.last, let index = windows.firstIndex(where: { $0 === window }) else { return }
+        windows.append(windows.remove(at: index))
+        reconcile()
+        scheduleSave()
+    }
+
+    /// The window is gone. Its pages stay loaded, as its tabs are everyone's.
+    func remove(_ window: BrowserModel) {
+        windows.removeAll { $0 === window }
+        for page in pages.values where page.delegate === window { page.delegate = current }
+        reconcile()
+        scheduleSave()
+    }
+
+    /// The window that draws a tab's page: of those that show the tab, the one used last.
+    func holder(of id: Tab.ID) -> BrowserModel? { windows.last { $0.visibleTabs.contains { $0.id == id } } }
+
+    /// The tabs on screen in any window.
+    var visibleTabIDs: Set<Tab.ID> { Set(windows.flatMap(\.visibleTabs).map(\.id)) }
+
+    // MARK: Pages
+
+    /// A window changed the tabs. The others show the same ones, each its own space and tab.
+    func changed(by window: BrowserModel) {
+        for other in windows where other !== window { other.follow(window.workspace) }
+        reconcile()
+        scheduleSave()
+    }
+
+    func reconcile() {
+        guard let workspace = windows.last?.workspace else { return }
+        // A page whose tab is gone, changed profile, or belongs to a profile no space shows.
+        for (id, page) in pages where workspace.profileID(of: id) != page.profileID || workspace.space(using: page.profileID) == nil {
+            unload(id)
+        }
+        // The window used last goes last, so it ends up with a page that several show.
+        for window in windows {
+            for tab in window.visibleTabs {
+                if let page = pages[tab.id] { page.delegate = window }
+                else { pages[tab.id] = makePage(url: tab.url, profileID: workspace.profileID(of: tab.id)!, for: window) }
+            }
+        }
+    }
+
+    /// The address picks the engine. A popup without one gets its opener's, or the two could not talk.
+    func makePage(url: String?, profileID: Profile.ID, openedBy opener: Page? = nil, for window: BrowserModel) -> Page {
+        if url.map(window.workspace.usesWebKit) ?? (opener is WebKitPage) {
+            return WebKitPage(url: url, profileID: profileID, store: webKitStore(profileID), delegate: window)
+        }
+        return ChromiumPage(url: url, profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), isPrivate: isPrivate, delegate: window)
+    }
+
+    func keep(_ page: Page, for id: Tab.ID) { pages[id] = page }
+    func id(of page: Page) -> Tab.ID? { pages.first { $0.value === page }?.key }
+
+    func unload(_ id: Tab.ID) {
+        guard let page = pages.removeValue(forKey: id) else { return }
+        page.delegate = nil
+        page.close()
+    }
+
+    /// Closes every page and stops their downloads, as a private window does when it closes.
+    func end() {
+        ChromiumPage.stopDownloads(in: downloads)
+        DownloadFollower.stopDownloads(in: downloads)
+        pages.keys.forEach(unload)
+        // They and the session hold each other.
+        windows = []
+    }
+
+    // MARK: Saving
+
+    func scheduleSave() {
+        guard file != nil, pendingSave == nil else { return }
+        pendingSave = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.save()
+        }
+    }
+
+    func save() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        do { try file?.save(current.workspace, windows: windows.map(\.view)) } catch { NSLog("Voussoir: could not save the workspace: %@", "\(error)") }
+    }
+}

@@ -6,7 +6,9 @@ import VoussoirCore
 final class LittleWindowController: NSWindowController, NSWindowDelegate {
     private static var open: Set<LittleWindowController> = []
 
-    private let model: BrowserModel
+    private let session: Session
+    /// Where its tabs go: the window used last.
+    private var model: BrowserModel { session.current }
     private let page: Page
     private var isAdopted = false
     /// Where ⌘O puts the page, as its button says.
@@ -17,7 +19,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private init(page: Page, model: BrowserModel) {
-        self.model = model
+        session = model.session
         self.page = page
         space = model.workspace.space(using: page.profileID) ?? model.workspace.activeSpace
         let window = NSWindow(
@@ -99,7 +101,7 @@ extension LittleWindowController: PageDelegate {
 
     func pageDidClose(_ page: Page) { close() }
     var downloads: Downloads { model.downloads }
-    func page(_ page: Page, opensWindow url: String, isPrivate: Bool) { model.page(page, opensWindow: url, isPrivate: isPrivate) }
+    func page(_ page: Page, opensWindow url: String, _ kind: LinkWindow) { model.page(page, opensWindow: url, kind) }
 }
 
 private struct LittleHeader: View {

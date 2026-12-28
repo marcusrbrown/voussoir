@@ -32,36 +32,41 @@ final class PageArea: NSView {
         split = tabs.count > 1 ? model.workspace.split(with: tabs[0].id) : nil
         order = tabs.map(\.id)
         let selected = model.workspace.activeSpace.selectedTabID
-        let fills = model.currentPage?.isFullscreen == true
+        let fills = model.isPageFullscreen
 
-        for (id, card) in cards where !order.contains(id) || card.page !== model.pages[id] {
+        for (id, card) in cards where !order.contains(id) || card.page !== model.pages[id] || !card.isRight(model.draws(id)) {
             card.removeFromSuperview()
             cards[id] = nil
         }
         for id in order {
-            let card = cards[id] ?? CardView(page: model.pages[id]!) { [weak model] in model?.select(id) }
+            let card = cards[id] ?? CardView(page: model.pages[id]!, isStandIn: !model.draws(id)) { [weak model] in model?.select(id) }
             if cards[id] == nil {
                 cards[id] = card
                 addSubview(card)
             }
-            CrashCover.update(card.page, in: card)
+            if !card.isStandIn { CrashCover.update(card.page, in: card) }
             card.isHidden = fills && id != selected
             card.setStyle(rounded: !fills && model.isSidebarVisible, focused: order.count > 1 && id == selected && !fills)
         }
         if order.isEmpty { addSubview(empty) } else { empty.removeFromSuperview() }
         needsLayout = true
+        // A page that has come here from another window has left the keyboard there.
+        if let window, window.isKeyWindow, window.firstResponder === window { model.focusPage() }
     }
 
     override func layout() {
         super.layout()
         empty.frame = bounds
         guard !order.isEmpty else { return }
-        if model.currentPage?.isFullscreen == true {
+        if model.isPageFullscreen {
             for id in order { cards[id]?.frame = bounds }
             return
         }
         for (id, frame) in zip(order, frames(dragged?.fractions ?? split?.fractions ?? [1])) { cards[id]?.frame = frame }
     }
+
+    /// The pictures of pages that another window has.
+    var standIns: [CardView] { cards.values.filter(\.isStandIn) }
 
     /// The selected page's card, where the find bar goes.
     var selectedFrame: NSRect { model.workspace.activeSpace.selectedTabID.flatMap { cards[$0]?.frame } ?? bounds }
@@ -126,23 +131,51 @@ final class PageArea: NSView {
     }
 }
 
-/// One page, clipped to rounded corners.
+/// One page, clipped to rounded corners. While another window has the page, a dimmed picture of it stands in.
 final class CardView: NSView {
     let page: Page
+    let isStandIn: Bool
     private let onPress: () -> Void
     private var monitor: Any?
 
-    init(page: Page, onPress: @escaping () -> Void) {
+    init(page: Page, isStandIn: Bool, onPress: @escaping () -> Void) {
         self.page = page
+        self.isStandIn = isStandIn
         self.onPress = onPress
         super.init(frame: .zero)
         wantsLayer = true
         layer!.cornerCurve = .continuous
         layer!.masksToBounds = true
-        page.view.autoresizingMask = [.width, .height]
-        page.view.frame = bounds
-        addSubview(page.view)
+        guard isStandIn else {
+            page.view.autoresizingMask = [.width, .height]
+            page.view.frame = bounds
+            addSubview(page.view)
+            return
+        }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel("\(page.title), shown in another window")
+        Task { [weak self] in
+            // It may still be on its way to the other window.
+            for _ in 0..<20 where self != nil && self?.picture == nil {
+                self?.picture = await page.picture()
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
     }
+
+    private(set) var picture: CGImage? { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let picture else { return }
+        // As wide as the card, from the top.
+        let height = bounds.width * CGFloat(picture.height) / CGFloat(max(picture.width, 1))
+        NSImage(cgImage: picture, size: .zero).draw(
+            in: NSRect(x: 0, y: bounds.height - height, width: bounds.width, height: height), from: .zero, operation: .sourceOver, fraction: 0.5)
+    }
+
+    /// Whether the card still is what it should be. A page that went to another window took its view along.
+    func isRight(_ draws: Bool) -> Bool { isStandIn == !draws && (isStandIn || page.view.superview === self) }
 
     required init?(coder: NSCoder) { nil }
 

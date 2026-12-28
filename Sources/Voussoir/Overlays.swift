@@ -58,7 +58,7 @@ struct CommandBarOverlay: View {
 
     private func close() {
         model.commandBar = nil
-        model.currentPage?.focus()
+        model.focusPage()
     }
 
     private func run(_ rows: [CommandBar.Suggestion]) {
@@ -210,6 +210,6 @@ struct FindBar: View {
 
     private func close() {
         model.isFinding = false
-        page.focus()
+        model.focusPage()
     }
 }

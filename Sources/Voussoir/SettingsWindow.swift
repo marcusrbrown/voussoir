@@ -17,7 +17,7 @@ enum SettingsWindow {
         window.title = "Settings"
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 480, height: 360)
-        let content = NSHostingView(rootView: SettingsView(model: model, becomeDefault: app.becomeDefaultBrowser))
+        let content = NSHostingView(rootView: SettingsView(session: model.session, becomeDefault: app.becomeDefaultBrowser))
         content.sizingOptions = []
         window.contentView = content
         window.center()
@@ -26,10 +26,12 @@ enum SettingsWindow {
 }
 
 struct SettingsView: View {
-    let model: BrowserModel
+    let session: Session
     let becomeDefault: () -> Void
     @State private var isDefault = AppDelegate.isDefaultBrowser
 
+    /// Whichever window is there: these choices are for all of them.
+    private var model: BrowserModel { session.current }
     private var preferences: Binding<Preferences> { Binding { model.workspace.preferences } set: { model.setPreferences($0) } }
 
     var body: some View {
