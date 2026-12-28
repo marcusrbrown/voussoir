@@ -68,15 +68,23 @@ final class BrowserModel {
     /// Every change goes through here, so pages, other windows and the saved file always follow the workspace.
     @discardableResult
     private func edit<Result>(_ change: (inout Workspace) -> Result) -> Result {
-        let result = change(&workspace)
+        let result = apply(change)
         session.changed(by: self)
+        return result
+    }
+
+    private func apply<Result>(_ change: (inout Workspace) -> Result) -> Result {
+        let edited = workspace.activeSpace.selectedTabID
+        let result = change(&workspace)
+        // The address in the command bar is the one of the tab that was selected.
+        if commandBar == .editAddress, workspace.activeSpace.selectedTabID != edited { commandBar = nil }
         return result
     }
 
     /// Another window changed the tabs.
     func follow(_ changed: Workspace) {
         let new = changed.shown(like: workspace)
-        if new != workspace { workspace = new }
+        if new != workspace { apply { $0 = new } }
     }
 
     /// Gives the page the keyboard, if it is this window's.
@@ -261,9 +269,10 @@ final class BrowserModel {
         let wanted = workspace.space(space).flatMap { $0.profileID == page.profileID ? $0 : nil }
         guard let target = wanted ?? workspace.space(using: page.profileID) else { return false }
         page.delegate = self
-        let id = workspace.open(page.url, in: target.id, select: false)
-        session.keep(page, for: id)
         edit {
+            let id = $0.open(page.url, in: target.id, select: false)
+            // Before anything looks for the tab's page, and makes one.
+            session.keep(page, for: id)
             $0.updateTab(id) { $0.title = page.title }
             $0.select(id)
         }
@@ -303,9 +312,11 @@ extension BrowserModel: PageDelegate {
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
         guard let opener = id(of: page), let space = workspace.space(using: page.profileID) else { return nil }
         let host = popupPage(openedBy: page)
-        let id = workspace.open(url, in: space.id, after: opener, select: false)
-        session.keep(host, for: id)
-        edit { if !inBackground { $0.select(id) } }
+        edit {
+            let id = $0.open(url, in: space.id, after: opener, select: false)
+            session.keep(host, for: id)
+            if !inBackground { $0.select(id) }
+        }
         return host
     }
 

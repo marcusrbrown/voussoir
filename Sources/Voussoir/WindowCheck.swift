@@ -71,6 +71,27 @@ enum WindowCheck {
             _ = try? await two.currentPage?.evaluate("window.open('/popup') === null", asUser: true)
             check("a popup opens in its page's window", await UICheck.until { two.selectedTab?.title == "Page popup" && one.selectedTab?.title != "Page popup" }, one.selectedTab)
 
+            let selected = [one.selectedTab?.id, two.selectedTab?.id]
+            let behind = two.page(two.currentPage!, popupFor: "\(request.origin)/behind", inBackground: true)
+            let popup = two.pages.first { $0.value === behind }?.key
+            check("one behind it is in both sidebars", popup != nil && one.workspace.tab(popup!) != nil && two.workspace.tab(popup!) != nil, popup)
+            check("and changes neither's tab", [one.selectedTab?.id, two.selectedTab?.id] == selected, selected)
+            if let popup { two.close(popup) }
+
+            one.open("\(request.origin)/edited")
+            _ = await UICheck.until { one.selectedTab?.title == "Page edited" }
+            one.commandBar = .editAddress
+            two.close(one.selectedTab!.id)
+            check("an address is not edited once its tab is closed in another window", one.commandBar == nil && one.selectedTab != nil, one.commandBar)
+            one.commandBar = .editAddress
+            one.show(one.workspace.spaces[1].id)
+            check("nor in another space", one.commandBar == nil, one.commandBar)
+            one.commandBar = .newTab
+            one.show(one.workspace.spaces[0].id)
+            check("but a new tab can still go there", one.commandBar == .newTab, one.commandBar)
+            one.commandBar = nil
+            use(second)
+
             two.page(two.currentPage!, opensWindow: "\(request.origin)/linked", .new)
             check("a page's menu opens a link in a new window", await UICheck.until { app.windows.count == 3 && app.windows[2].model.selectedTab?.title == "Page linked" }, app.windows.count)
             weak let closing = app.windows[2].model
