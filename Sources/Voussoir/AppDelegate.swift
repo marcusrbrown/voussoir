@@ -70,7 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let withLogins = NSButton(checkboxWithTitle: "Bring logins, passwords, cards and history too", target: nil, action: nil)
         if logins.usesKeychain {
             alert.informativeText += """
-                \n\nFor logins, macOS asks to let Voussoir use “Arc Safe Storage”, and Voussoir then restarts. \
+                \n\nFor logins, macOS may ask for your Mac password twice, both times for “Arc Safe Storage”: once for the \
+                key itself, and once because another developer's app made it. Voussoir then restarts. \
                 They replace the logins, history and site data these Spaces have in Voussoir.
                 """
             withLogins.state = .on
