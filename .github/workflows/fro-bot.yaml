@@ -189,6 +189,11 @@ jobs:
     name: Fro Bot
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Runs that use the S3 session store queue here instead of declining on its lease.
+    concurrency:
+      group: fro-bot-action-session-store
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
       issues: write
@@ -197,7 +202,7 @@ jobs:
       (
         github.event.pull_request == null ||
         (
-          !github.event.pull_request.head.repo.fork &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
           !endsWith(github.event.pull_request.user.login || '', '[bot]')
         )
       ) && (
@@ -284,6 +289,9 @@ jobs:
         id: fro-bot-agent
         uses: fro-bot/agent@e820161ef383fd6284f45358b68fe110a5786023 # v0.173.0
         env:
+          # Session-store keys: this step only. isolate-agent keeps them from the agent process.
+          AWS_ACCESS_KEY_ID: ${{ secrets.FRO_BOT_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.FRO_BOT_S3_SECRET_ACCESS_KEY }}
           OPENCODE_PROMPT_ARTIFACT: 'true'
           TASK_PROMPT: >-
             ${{
@@ -302,6 +310,13 @@ jobs:
           model: ${{ steps.agent-model.outputs.model }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
           prompt: ${{ env.TASK_PROMPT }}
+          isolate-agent: 'true'
+          s3-backup: 'true'
+          s3-bucket: ${{ vars.FRO_BOT_S3_BUCKET }}
+          aws-region: ${{ vars.FRO_BOT_S3_REGION }}
+          s3-prefix: ${{ vars.FRO_BOT_S3_PREFIX }}
+          s3-expected-bucket-owner: ${{ vars.FRO_BOT_S3_EXPECTED_BUCKET_OWNER }}
+          s3-sse-encryption: AES256
           # The schedule needs branch-pr so autohealing fixes can push PR
           # branches; working-dir (what auto resolves to) forbids delivering code.
           # It still never pushes to main. SCHEDULE_PROMPT keeps the daily report
