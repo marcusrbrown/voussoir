@@ -29,7 +29,7 @@ check() {
   # machines after everything has passed. Twice in a row is a failure.
   grep -q 'Teardown watchdog expired' "$OUT/$1.err" && grep -q '^DONE failures=0$' "$OUT/$1.out" || return 1
   echo "NOTE $1: the engine took too long to quit, so once more"
-  rm -rf "${WORK:?}/$1"
+  rm -rf "${WORK:?}/$1" "$OUT"/*downloads
   run_check "$1"
 }
 
@@ -47,7 +47,7 @@ run_check() {
   APP=
   sed -nE 's/^STORE ([0-9A-F-]{36})$/\1/p' "$OUT/$name.out" | tr 'A-F' 'a-f' | while read -r store; do
     rm -rf "$HOME/Library/WebKit/dev.mrbro.voussoir/WebsiteDataStore/$store"
-  done
+  done || status=1
   cat "$OUT/$name.out"
   if [ "$status" != 0 ] || ! grep -q '^DONE failures=0$' "$OUT/$name.out"; then
     echo "$name: exit $status" >&2
