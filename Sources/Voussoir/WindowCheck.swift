@@ -3,8 +3,10 @@ import AppKit
 import VoussoirCore
 
 /// Several windows on the same tabs, and the same ones after a restart. scripts/check-app.sh runs it with
-/// VOUSSOIR_CHECK=windows, then windows-again on what that left. The windows stay behind others and are never full screen.
+/// VOUSSOIR_CHECK=windows, then windows-again on what that left. The windows stay behind others, which rules out full screen; that has a check of its own.
 enum WindowCheck {
+    // Every frame here fits a display of 1024 x 768, as GitHub's machines have.
+
     private static func file(_ request: CheckRequest) -> URL { request.folder.appending(path: "windows.json") }
 
     static func run(_ request: CheckRequest, app: AppDelegate) {
@@ -22,7 +24,7 @@ enum WindowCheck {
             }
 
             let first = app.windows[0], one = first.model
-            first.window!.setFrame(NSRect(x: 60, y: 120, width: 1000, height: 700), display: false)
+            first.window!.setFrame(NSRect(x: 60, y: 120, width: 800, height: 520), display: false)
             one.open("\(request.origin)/shared")
             _ = await UICheck.until { one.selectedTab?.title == "Page shared" }
             let shared = one.selectedTab!.id
@@ -33,6 +35,15 @@ enum WindowCheck {
             check("a new window is as large as the one in front", second.window!.frame.size == first.window!.frame.size && second.window!.frame.origin != first.window!.frame.origin, second.window!.frame)
             check("shows the same space with nothing open", two.workspace.activeSpaceID == one.workspace.activeSpaceID && two.selectedTab == nil && two.commandBar == .newTab, two.workspace)
             check("and has the same tabs", two.workspace.withNothingSelected() == one.workspace.withNothingSelected(), nil)
+
+            let view = second.window!.contentView as! MainView
+            view.layoutSubtreeIfNeeded()
+            let row = view.hitTest(view.convert(NSPoint(x: 100, y: 300), to: view.superview))
+            check("its sidebar can be used beside the command bar", two.isSidebarVisible && row != nil && view.overlays.allSatisfy { row?.isDescendant(of: $0) == false }, row)
+            two.select(shared)
+            check("where a tab closes the bar", two.commandBar == nil && two.selectedTab?.id == shared, two.commandBar)
+            use(first)
+            use(second)
 
             two.submit(.address("\(request.origin)/mine"))
             check("a tab opens in its own window", await UICheck.until { two.selectedTab?.title == "Page mine" && two.currentPage?.view.window === second.window }, two.selectedTab)
@@ -82,25 +93,107 @@ enum WindowCheck {
             app.openNewWindow(inBackground: true)
             check("one opened from a full screen window is full screen too", app.windows[2].model.isFullScreen, nil)
             app.windows[2].window!.close()
-            second.window!.setFrame(NSRect(x: 200, y: 160, width: 900, height: 640), display: false)
-            two.isSidebarVisible = false
-            use(first)
-            use(second)
-            let views = one.session.windows.map(\.view)
-            check("the one used last is saved last", views.count == 2 && views[1].frame == second.window!.frame && !views[1].isSidebarVisible, views)
-            try? JSONEncoder().encode(views).write(to: file(request))
-            one.session.save()
-
             first.window!.close()
             second.window!.close()
             check("the last window only hides", app.windows.count == 1 && app.windows[0] === second && second.window!.contentView != nil, app.windows.count)
             app.openNewWindow(inBackground: true)
             check("and is the one a new window shows", app.windows.count == 1 && second.window!.isVisible, app.windows.count)
-            // As it was before they were closed.
-            let saved = WorkspaceFile(url: app.paths.workspace)
-            try? saved.save(two.workspace, windows: views)
+
+            // What a restart has to bring back.
+            app.openNewWindow(inBackground: true)
+            let other = app.windows[1]
+            other.window!.setFrame(NSRect(x: 60, y: 120, width: 800, height: 520), display: false)
+            other.model.submit(.address("\(request.origin)/other"))
+            _ = await UICheck.until { other.model.selectedTab?.title == "Page other" }
+            second.window!.setFrame(NSRect(x: 200, y: 160, width: 760, height: 500), display: false)
+            two.select(mine)
+            two.isSidebarVisible = false
+            use(other)
+            use(second)
+            let views = two.session.windows.map(\.view)
+            check("the one used last is saved last", views.count == 2 && views[1].frame == second.window!.frame && !views[1].isSidebarVisible, views)
+            try? JSONEncoder().encode(views).write(to: file(request))
             print("DONE failures=\(failures)")
-            Engine.quit()
+            // As ⌘Q does.
+            NSApp.terminate(nil)
+        }
+        UICheck.limit()
+    }
+
+    /// Goes full screen for real, so it has the screen for some seconds. scripts/check-app.sh runs it only with --full-screen.
+    static func runFullScreen(_ request: CheckRequest, app: AppDelegate) {
+        Task {
+            var failures = 0
+            @MainActor func check(_ name: String, _ passed: Bool, _ detail: Any?) {
+                if !passed { failures += 1 }
+                print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "nil")")")
+            }
+            @MainActor func fullScreen() -> [Bool] { (app.windows + app.privateWindows).map { $0.window!.styleMask.contains(.fullScreen) } }
+            /// Whether just these windows end up full screen, and stay so once macOS has finished moving them.
+            @MainActor func settle(_ expected: [Bool]) async -> Bool {
+                guard await UICheck.until(seconds: 10, { fullScreen() == expected }) else { return false }
+                try? await Task.sleep(for: .seconds(1.5))
+                return fullScreen() == expected
+            }
+            let first = app.windows[0], frame = NSRect(x: 80, y: 120, width: 800, height: 520)
+            first.window!.setFrame(frame, display: true)
+            first.model.isSidebarVisible = false
+            await first.enterFullScreen()
+            check("a window goes full screen", await settle([true]) && first.model.isFullScreen, fullScreen())
+
+            app.openNewWindow()
+            check("so is a new one from it", await settle([true, true]) && app.windows[1].model.isFullScreen, fullScreen())
+            let second = app.windows[1], view = second.window!.contentView as! MainView
+            check("with its sidebar and the command bar", second.model.isSidebarVisible && second.model.commandBar == .newTab && view.overlays.count == 1, nil)
+            app.openPrivateWindow()
+            _ = await UICheck.until { !app.privateWindows.isEmpty }
+            check("and a private one", await settle([true, true, true]), fullScreen())
+            app.privateWindows[0].window!.close()
+            _ = await settle([true, true])
+
+            app.openNewWindow()
+            check("and the next one", await settle([true, true, true]), fullScreen())
+            let third = app.windows[2]
+            third.window!.toggleFullScreen(nil)
+            check("one leaves full screen by itself", await settle([true, true, false]) && !third.model.isFullScreen, fullScreen())
+            check("and has the size of the first", third.window!.frame.size == frame.size, third.window!.frame)
+            app.openNewWindow()
+            check("one from a window that is not full screen isn't either", await settle([true, true, false, false]), fullScreen())
+            app.windows[3].window!.close()
+            first.window!.makeKeyAndOrderFront(nil)
+            check("a click goes back to another", await UICheck.until(seconds: 10) { app.frontModel === first.model }, nil)
+            try? JSONEncoder().encode(first.model.session.windows.map(\.view)).write(to: file(request))
+            print("DONE failures=\(failures)")
+            // As ⌘Q does.
+            NSApp.terminate(nil)
+        }
+        UICheck.limit()
+    }
+
+    static func runFullScreenAgain(_ request: CheckRequest, app: AppDelegate) {
+        Task {
+            let views = (try? JSONDecoder().decode([WindowView].self, from: Data(contentsOf: file(request)))) ?? []
+            var now: [WindowView] { app.windows.map(\.model.view) }
+            var fullScreen: [Bool] { app.windows.map { $0.window!.styleMask.contains(.fullScreen) } }
+            var failures = 0
+            func check(_ name: String, _ passed: Bool, _ detail: Any?) {
+                if !passed { failures += 1 }
+                print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "nil")")")
+            }
+            _ = await UICheck.until(seconds: 20) { now == views }
+            try? await Task.sleep(for: .seconds(1.5))
+            check("a restart brings back what was open", views.count == 3 && now == views, [now, views])
+            check("full screen where it was", fullScreen == views.map(\.isFullScreen) && fullScreen.count { $0 } == 2, fullScreen)
+            check("with the one used last in front", app.windows.last?.window?.isKeyWindow == true && app.frontModel === app.windows.last?.model, app.windows.map { $0.window!.isKeyWindow })
+            // The next restart has one in front that is not full screen.
+            if let other = app.windows.first(where: { !$0.model.isFullScreen }) {
+                other.window!.makeKeyAndOrderFront(nil)
+                check("one that is not full screen comes to the front", await UICheck.until(seconds: 10) { app.frontModel === other.model }, nil)
+                try? await Task.sleep(for: .seconds(1.5))
+                try? JSONEncoder().encode(other.model.session.windows.map(\.view)).write(to: file(request))
+            }
+            print("DONE failures=\(failures)")
+            NSApp.terminate(nil)
         }
         UICheck.limit()
     }
@@ -119,7 +212,6 @@ enum WindowCheck {
             check("with its space, tab, sidebar and full screen", now == views, [now, views])
             let loaded = await UICheck.until { app.windows.allSatisfy { $0.model.currentPage?.title.hasPrefix("Page") == true } }
             check("and its page", loaded, app.windows.map(\.model.selectedTab))
-            check("the one used last is in use", app.frontModel === app.windows.last?.model, nil)
             print("DONE failures=\(failures)")
             Engine.quit()
         }

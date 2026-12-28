@@ -46,7 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showMainWindow()
         } else {
             let model = BrowserModel(session.current.workspace.withNothingSelected(), in: session)
-            model.isSidebarVisible = front.model.isSidebarVisible
+            // An empty one offers its tabs in the sidebar as well as in the command bar.
+            model.isSidebarVisible = link == nil || front.model.isSidebarVisible
             model.frame = front.model.frame?.cascaded(on: NSScreen.screens.map(\.visibleFrame))
             let controller = MainWindowController(model: model, app: self)
             windows.append(controller)
@@ -132,15 +133,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             windows.forEach { $0.window?.orderBack(nil) }
         } else {
             NSApp.setActivationPolicy(.regular)
+            // Showing one can make it the one in use.
+            let last = main
             windows.forEach { $0.window?.orderFront(nil) }
-            showMainWindow()
+            last?.window?.makeKeyAndOrderFront(nil)
             NSApp.activate()
-            let fullScreen = windows.filter(\.model.isFullScreen), last = mainWindow
+            let fullScreen = windows.filter(\.model.isFullScreen)
             if !fullScreen.isEmpty {
                 Task {
                     // One after another, as macOS refuses a second while it moves the first.
                     for controller in fullScreen { await controller.enterFullScreen() }
-                    last?.makeKeyAndOrderFront(nil)
+                    last?.window?.makeKeyAndOrderFront(nil)
                 }
             }
         }

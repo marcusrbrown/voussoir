@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs build/Voussoir.app (a debug build) on a throwaway profile and local pages: what the engine can do, the window's
 # main flows, and moving logins between profiles. Pictures of the window go to build/check. With --network it also installs the real uBlock Origin
-# and plays a protected stream.
+# and plays a protected stream. With --full-screen it takes over the screen for some seconds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,16 +13,18 @@ python3 scripts/check-server.py > "$WORK/port" &
 SERVER=$!
 APP=
 cleanup() {
+  local status=$?
   [ -z "$APP" ] || kill "$APP" 2>/dev/null || true
   kill "$SERVER" 2>/dev/null || true
   wait "$SERVER" 2>/dev/null || true
   rm -rf "$WORK"
+  exit "$status"
 }
 trap cleanup EXIT
 until [ -s "$WORK/port" ]; do sleep 0.1; done
 ORIGIN="http://127.0.0.1:$(cat "$WORK/port")"
 
-# check <engine|ui|downloads|private|windows|windows-again|login-source|logins|blocker|streaming> [data]: the app must report no failures, quit by itself and exit 0. `data` names the profile, for one that an earlier check left.
+# check <engine|ui|downloads|private|windows|windows-again|full-screen|full-screen-again|login-source|logins|blocker|streaming> [data]: the app must report no failures, quit by itself and exit 0. `data` names the profile, for one that an earlier check left.
 check() {
   run_check "$@" && return
   # The engine ends itself with an error when it takes over ten seconds to quit, which it does now and then on GitHub's
@@ -81,4 +83,9 @@ if VOUSSOIR_DATA_DIR="$WORK/broken" VOUSSOIR_CHECK=engine VOUSSOIR_CHECK_ORIGIN=
   exit 1
 fi
 echo "PASS stops when it can't prepare the logins"
-if [ "${1:-}" = --network ]; then check blocker; check streaming; fi
+for option; do
+  case "$option" in
+    --network) check blocker; check streaming ;;
+    --full-screen) check full-screen; check full-screen-again full-screen; check full-screen-again full-screen ;;
+  esac
+done

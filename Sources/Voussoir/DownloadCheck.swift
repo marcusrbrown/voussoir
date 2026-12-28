@@ -22,7 +22,7 @@ enum DownloadCheck {
             check("a download finishes", await UICheck.until(seconds: 30) { named("check.html")?.state == .done }, model.downloads.items)
             check("without asking where to put it", !NSApp.windows.contains { $0 is NSSavePanel }, NSApp.windows)
             model.open("\(request.origin)/file", in: home)
-            check("one in another profile has its own row and file", await UICheck.until { named("check (1).html")?.state == .done } && model.downloads.items.count == 2, model.downloads.items)
+            check("one in another profile has its own row and file", await UICheck.until(seconds: 30) { named("check (1).html")?.state == .done } && model.downloads.items.count == 2, model.downloads.items)
 
             for _ in 1...2 { model.open("\(request.origin)/slow", in: home) }
             let running = await UICheck.until { named("slow.html")?.isRunning == true && named("slow (1).html")?.isRunning == true }

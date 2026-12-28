@@ -84,8 +84,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Place
 
-    /// Also on its way in and out, when the frame is not one to come back to.
-    private var isInFullScreen = false
+    private enum FullScreen { case out, entering, entered }
+    /// `entered` until it is all the way out, as the frame is not one to come back to before.
+    private var fullScreen = FullScreen.out
+    private var isInFullScreen: Bool { fullScreen != .out }
     /// The window went full screen because a page did, so it leaves with the page.
     private var enteredForPage = false
 
@@ -95,23 +97,29 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// Goes full screen as the user left it, and returns once it is.
     func enterFullScreen() async {
-        window?.toggleFullScreen(nil)
-        for _ in 0..<60 where window?.styleMask.contains(.fullScreen) != true || isEntering { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<4 {
+            // macOS does it for a window that opens in front of a full screen one, and a toggle would undo that.
+            if fullScreen == .out { window?.toggleFullScreen(nil) }
+            for _ in 0..<30 where fullScreen != .entered { try? await Task.sleep(for: .milliseconds(50)) }
+            // It is still moving things for a moment, and calling any window forward then can take this one out again.
+            try? await Task.sleep(for: .milliseconds(500))
+            if fullScreen == .entered { return }
+        }
     }
 
-    private var isEntering = false
-
-    func windowWillEnterFullScreen(_ notification: Notification) { (isInFullScreen, isEntering) = (true, true) }
+    func windowWillEnterFullScreen(_ notification: Notification) { fullScreen = .entering }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
-        isEntering = false
+        fullScreen = .entered
         model.isFullScreen = !enteredForPage
     }
 
-    func windowDidFailToEnterFullScreen(_ window: NSWindow) { (isInFullScreen, isEntering, model.isFullScreen) = (false, false, false) }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { (fullScreen, model.isFullScreen) = (.out, false) }
 
     func windowDidExitFullScreen(_ notification: Notification) {
-        (isInFullScreen, enteredForPage, model.isFullScreen) = (false, false, false)
+        // macOS leaves a window that opened in full screen as large as the screen.
+        if let frame = model.frame { window?.setFrame(frame.reachable(on: NSScreen.screens.map(\.visibleFrame)), display: true) }
+        (fullScreen, enteredForPage, model.isFullScreen) = (.out, false, false)
         noteFrame()
         if model.isPageFullscreen { model.currentPage?.leaveFullscreen() }
     }
@@ -279,10 +287,11 @@ final class MainView: NSView {
     override func layout() {
         super.layout()
         tint.frame = bounds
-        overlay?.frame = bounds
         let isFullscreen = model.isPageFullscreen
         // Cards beside the sidebar; without it the page has the whole window.
         let left = model.isSidebarVisible ? width : 0, gap = model.isSidebarVisible ? PageArea.gap : 0
+        // A tab in the sidebar can be chosen instead.
+        overlay?.frame = NSRect(x: left, y: 0, width: max(bounds.width - left, 0), height: bounds.height)
         sidebar.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
         backing.frame = sidebar.frame
         resizer.frame = NSRect(x: width - 4, y: 0, width: 6, height: bounds.height)

@@ -124,6 +124,7 @@ final class BrowserModel {
     }
 
     func select(_ id: Tab.ID) {
+        commandBar = nil
         edit { $0.select(id) }
         focusPage()
     }
