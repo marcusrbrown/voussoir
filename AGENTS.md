@@ -25,7 +25,7 @@ Sources/
                   BrowserModel.swift ties tabs to pages, UICheck.swift and EngineCheck.swift are debug-only checks
   CraEngine/      Vendored engine header
 Tests/            Unit tests for VoussoirCore
-scripts/          Build, test, engine pin
+scripts/          Build, test, engine pin; draw-icon.swift draws the icon and docs/images
 ThirdParty/       Licenses
 docs/decisions/   ADRs
 ```
@@ -37,6 +37,7 @@ scripts/build-app.sh [debug|release]
 scripts/test.sh
 scripts/check-app.sh
 scripts/update-engine.sh [engine-tag]
+swift scripts/draw-icon.swift
 open build/Voussoir.app
 ```
 

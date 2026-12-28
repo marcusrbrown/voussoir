@@ -24,5 +24,5 @@ A local, token-protected MCP server for Mothership and Panthea: list, open, read
 ## Release
 
 - An own name for the Keychain item, which needs our own engine build
-- Developer ID signing, notarization, automatic updates, app icon
+- Developer ID signing, notarization, automatic updates
 - Homebrew cask

@@ -22,6 +22,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Framewor
 cp "$BIN/Voussoir" "$APP/Contents/MacOS/Voussoir"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" resources/Info.plist > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
+cp resources/Voussoir.icns "$APP/Contents/Resources/Voussoir.icns"
 mkdir -p "$APP/Contents/Resources/licenses"
 cp LICENSE "$APP/Contents/Resources/licenses/Voussoir.txt"
 cp ThirdParty/cra/LICENSE "$APP/Contents/Resources/licenses/Cra.txt"

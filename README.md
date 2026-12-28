@@ -1,6 +1,8 @@
+<p align="center"><img src="docs/images/icon.png" width="128" height="128" alt=""></p>
+
 # Voussoir
 
-A small, open-source, Mac-native browser to replace Arc.
+A small, open-source, Mac-native browser to replace Arc. A voussoir is one of the wedge-shaped stones that make an arch.
 
 > [!WARNING]
 > Early development. There are no releases and it is not ready for daily use. A build protects saved cookies and passwords with the macOS Keychain only when it is signed with a certificate, which `scripts/build-app.sh` does when this Mac has an Apple Development one (a free Apple account in Xcode is enough). Don't sign in to real accounts in an unsigned build.
