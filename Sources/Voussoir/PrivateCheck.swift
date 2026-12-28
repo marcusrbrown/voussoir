@@ -21,8 +21,10 @@ enum PrivateCheck {
                 _ = await UICheck.until { page?.isLoading == false && page?.title.hasPrefix("Page") == true }
                 return page?.title
             }
-            @MainActor func openPrivate(_ url: String? = nil) -> BrowserModel {
+            @MainActor func openPrivate(_ url: String? = nil) async -> BrowserModel {
+                let count = app.privateWindows.count
                 app.openPrivateWindow(url, inBackground: true)
+                _ = await UICheck.until(seconds: 30) { app.privateWindows.count > count }
                 return app.privateWindows.last!.model
             }
             let kept = "Page cookies login=kept; session=kept", none = "Page cookies none"
@@ -32,13 +34,13 @@ enum PrivateCheck {
             check("the main window is signed in", signedIn == kept, signedIn)
             let tabs = main.workspace
 
-            var first: BrowserModel! = openPrivate()
+            var first: BrowserModel! = await openPrivate()
             first.commandBar = nil
             await UICheck.snapshot(app.privateWindows[0].window!.contentView as! MainView, model: first, to: request.folder.appending(path: "11-private-empty.png"))
             let apart = await title(of: "\(request.origin)/cookies", in: first)
             check("a private window is not", apart == none, apart)
             _ = await title(of: "\(request.origin)/sign-in?only-in-private", in: first)
-            var second: BrowserModel! = openPrivate("\(request.origin)/only-in-private")
+            var second: BrowserModel! = await openPrivate("\(request.origin)/only-in-private")
             let shared = await title(of: "\(request.origin)/cookies", in: second)
             check("private windows share a sign-in", shared == kept, shared)
             try? await Task.sleep(for: .milliseconds(400))
@@ -85,6 +87,17 @@ enum PrivateCheck {
             check("until a little window is in front", app.frontModel === main, nil)
             LittleWindowController.latest?.close()
 
+            // Each profile numbers its downloads, and the engine is told to stop one by its number alone.
+            @MainActor func number(_ model: BrowserModel) -> Int { model.downloads.items.compactMap { Int($0.id.split(separator: " ").last ?? "") }.max() ?? 0 }
+            for _ in 0..<8 where ChromiumPage.canStopDownloads(in: second.downloads) {
+                let model = number(main) <= number(second) ? main : second!, count = model.downloads.items.count
+                model.open("\(request.origin)/slow\(model === main ? "" : "?only-in-private")")
+                _ = await UICheck.until { model.downloads.items.count > count }
+            }
+            check("a download that shares its number can't be stopped", !ChromiumPage.canStopDownloads(in: second.downloads), [number(main), number(second)])
+            let bothDone = await UICheck.until(seconds: 30) { !main.downloads.isRunning && !second.downloads.isRunning }
+            check("so its window waits for it", bothDone && ChromiumPage.canStopDownloads(in: second.downloads), second.downloads.items)
+
             // What could keep the session alive: downloads, and a page that asks before it closes.
             for (model, address) in [(second!, request.origin), (first!, site)] {
                 model.open("\(address)/slow?only-in-private")
@@ -94,6 +107,9 @@ enum PrivateCheck {
                 }
                 check("a slow download starts in \(inWebKit ? "WebKit" : "Chromium")", await UICheck.until { model.downloads.isRunning }, model.downloads.items)
             }
+            let place = first.downloads.items.first(where: \.isRunning)!.file
+            try? Data("mine".utf8).write(to: place)
+            let others = Set((main.downloads.items + first.downloads.items + second.downloads.items).filter { !$0.isRunning }.map(\.file.lastPathComponent))
             second.open("\(request.origin)/stay")
             _ = await UICheck.until { second.selectedTab?.title == "Page stay" }
             _ = try? await second.currentPage?.evaluate("void addEventListener('beforeunload', event => event.preventDefault())", asUser: true)
@@ -102,16 +118,24 @@ enum PrivateCheck {
             for controller in app.privateWindows { controller.window?.close() }
             check("closing the windows ends them", app.privateWindows.isEmpty, app.privateWindows)
             check("and frees their tabs", await UICheck.until { closing == nil }, nil)
+            // At once, while the engine is still taking the last session down.
+            let third = await openPrivate()
             for (engine, address) in [("Chromium", request.origin), ("WebKit", site)] {
-                let after = await title(of: "\(address)/cookies", in: openPrivate())
+                let after = await title(of: "\(address)/cookies", in: third)
                 check("and their sign-in, in \(engine)", after == none, after)
             }
             try? await Task.sleep(for: .seconds(2))
-            let files = ((try? FileManager.default.contentsOfDirectory(atPath: Downloads.folder.path)) ?? []).filter { $0 != "check.html" }
+            let files = ((try? FileManager.default.contentsOfDirectory(atPath: Downloads.folder.path)) ?? []).filter { !others.contains($0) && $0 != place.lastPathComponent }
             check("and their downloads", files.isEmpty && !ChromiumPage.isDownloadingPrivately, files)
+            check("but not a file that took its place meanwhile", (try? String(contentsOf: place, encoding: .utf8)) == "mine", place)
             check("the main window is still signed in", await title(of: "\(request.origin)/cookies", in: main) == kept, nil)
-            print("DONE failures=\(failures)")
             app.privateWindows.forEach { $0.window?.close() }
+            // As when the engine still has the last session: nothing has ended this one.
+            let session = PrivateSession()
+            _ = await session.begin()
+            let last = session.context
+            check("a new session is never the last one", await session.begin() && session.context != last && last != nil, last)
+            print("DONE failures=\(failures)")
             main.save()
             Engine.quit()
         }

@@ -51,6 +51,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard onClose != nil, model.downloads.isRunning else { return true }
         let alert = NSAlert()
+        guard ChromiumPage.canStopDownloads(in: model.downloads) else {
+            alert.messageText = "This private window can't close yet"
+            alert.informativeText = "Its download can't be stopped while another one is running. Close it when either has finished."
+            alert.runModal()
+            return false
+        }
         alert.messageText = "Close this private window?"
         alert.informativeText = "A download is still running and will stop."
         alert.addButton(withTitle: "Close")

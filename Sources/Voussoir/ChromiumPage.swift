@@ -49,13 +49,15 @@ final class ChromiumPage: NSObject, Page {
     private static let privateStore = "Private"
     static var isDownloadingPrivately: Bool { downloading.values.contains { $0.store == privateStore } }
 
-    /// Stops the downloads of a window that closes. The engine finds one by its number alone, so one that shares it with
-    /// another profile's is left to finish.
+    /// The engine finds a download by its number alone, so one that shares it with another profile's can't be stopped.
+    static func canStopDownloads(in list: Downloads) -> Bool {
+        downloading.values.allSatisfy { download in download.list !== list || downloading.values.count { $0.number == download.number } == 1 }
+    }
+
+    /// Stops the downloads of a window that closes.
     static func stopDownloads(in list: Downloads) {
-        for download in downloading.values where download.list === list {
-            guard downloading.values.count(where: { $0.number == download.number }) == 1 else { continue }
-            CraEngineRuntime.controlDownload(download.number, action: .cancel)
-        }
+        guard canStopDownloads(in: list) else { return }
+        for download in downloading.values where download.list === list { CraEngineRuntime.controlDownload(download.number, action: .cancel) }
     }
 
     func load(_ url: String) { browser.loadURL(url) }

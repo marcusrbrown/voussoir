@@ -326,6 +326,18 @@ enum UICheck {
         let saved = await until { model.downloads.items.filter { $0.state == .done }.count == 2 }
         check("downloads from WebKit finish after their tab closes", saved, model.downloads.items)
         check("and don't replace each other", Set(model.downloads.items.map(\.file.lastPathComponent)) == ["check.html", "check (1).html"], model.downloads.items)
+        model.open("\(site)/slow")
+        _ = await answer(true)
+        if await until({ model.downloads.isRunning }), let place = model.downloads.items.first(where: \.isRunning)?.file {
+            try? Data("mine".utf8).write(to: place)
+            _ = await until(seconds: 10) { !model.downloads.isRunning }
+            let kept = try? String(contentsOf: place, encoding: .utf8), item = model.downloads.items.first { $0.file.lastPathComponent == "slow (1).html" }
+            check("one whose place was taken gets another", kept == "mine" && item?.state == .done, model.downloads.items)
+            if let item { model.downloads.remove(item.id) }
+        } else {
+            check("a slow download starts", false, model.downloads.items)
+        }
+        model.closeSelected()
         model.open("\(origin)/sender")
         _ = await until { model.selectedTab?.title == "Page sender" }
         _ = try? await model.currentPage?.evaluate("void (location.href = '\(site)/file')")
@@ -478,6 +490,7 @@ enum UICheck {
             check("an ad server is blocked", after == "blocked", after)
 
             app.openPrivateWindow("\(origin)/private", inBackground: true)
+            guard await until(seconds: 30, { !app.privateWindows.isEmpty }) else { fatalError("no private window opened") }
             let window = app.privateWindows[0].model
             _ = await until { window.selectedTab?.title == "Page private" }
             after = nil

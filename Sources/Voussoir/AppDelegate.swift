@@ -34,7 +34,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// What the open private windows' WebKit pages share.
     private var privateStore: WKWebsiteDataStore?
 
+    private let privateSession = PrivateSession()
+
     func openPrivateWindow(_ url: String? = nil, inBackground: Bool = false) {
+        guard privateWindows.isEmpty else { return showPrivateWindow(url, inBackground: inBackground) }
+        Task {
+            if await privateSession.begin() { return showPrivateWindow(url, inBackground: inBackground) }
+            report("A private window can't open", "The last one's sign-ins could not be cleared. They will be once Voussoir has quit.")
+        }
+    }
+
+    private func showPrivateWindow(_ url: String?, inBackground: Bool) {
         guard let model else { return }
         let store = privateStore ?? .nonPersistent()
         privateStore = store
@@ -44,8 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             privateWindows.removeAll { $0 === opened }
             if lastPrivate === opened { lastPrivate = nil }
-            if privateWindows.isEmpty { privateStore = nil }
-            endPrivateSession()
+            guard privateWindows.isEmpty else { return }
+            privateStore = nil
+            privateSession.end()
         }
         opened = controller
         privateWindows.append(controller)
@@ -53,20 +64,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let url { controller.model.open(url) } else { controller.model.commandBar = .newTab }
         if inBackground { controller.window?.orderBack(nil) } else { controller.window?.makeKeyAndOrderFront(nil) }
         model.extensions.allowBlockerInPrivate()
-    }
-
-    /// Forgets what private pages stored, once the last private window has closed.
-    private func endPrivateSession() {
-        guard privateWindows.isEmpty else { return }
-        // With a download running the engine asks first, in a window nobody sees.
-        guard !ChromiumPage.isDownloadingPrivately else {
-            Task {
-                try? await Task.sleep(for: .milliseconds(50))
-                endPrivateSession()
-            }
-            return
-        }
-        CraEngineRuntime.endIncognitoSession()
     }
 
     /// The engine is up: load the workspace and show the window. Checks run in the background, behind other apps.

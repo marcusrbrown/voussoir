@@ -26,13 +26,13 @@ final class Downloads {
     var isRunning: Bool { items.contains(where: \.isRunning) }
 
     func update(_ download: Download) {
-        if !download.isRunning { Self.claimed.remove(download.file.path.lowercased()) }
+        if !download.isRunning { Self.release(download.file) }
         if list.update(download) { save() }
     }
 
     func remove(_ id: Download.ID) {
         // One that has ended gave its place back, and another can have it by now.
-        if let download = items.first(where: { $0.id == id }), download.isRunning { Self.claimed.remove(download.file.path.lowercased()) }
+        if let download = items.first(where: { $0.id == id }), download.isRunning { Self.release(download.file) }
         list.remove(id)
         save()
     }
@@ -53,6 +53,8 @@ final class Downloads {
         claimed.insert(file.path.lowercased())
         return file
     }
+
+    static func release(_ file: URL) { claimed.remove(file.path.lowercased()) }
 
     /// Chromium asks for every download. `saveAs` is one the user wants to pick a place for.
     static func choosePlace(for name: String, saveAs: Bool, _ done: @escaping (String?) -> Void) {

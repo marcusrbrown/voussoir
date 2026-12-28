@@ -331,6 +331,8 @@ final class DownloadFollower: NSObject, WKDownloadDelegate {
     private let page: WebKitPage
     private let list: Downloads?
     private var item: Download?
+    /// Where the file is until it is complete, in a folder of its own.
+    private let partial = FileManager.default.temporaryDirectory.appending(path: "voussoir-\(UUID())", directoryHint: .isDirectory).appending(path: "download")
 
     private init(_ download: WKDownload, page: WebKitPage) {
         self.download = download
@@ -359,7 +361,8 @@ final class DownloadFollower: NSObject, WKDownloadDelegate {
         item = Download(
             id: UUID().uuidString, file: file, source: response.url?.absoluteString, profileID: page.profileID, state: .running(fraction: nil))
         report()
-        return file
+        try? FileManager.default.createDirectory(at: partial.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return partial
     }
 
     func downloadDidFinish(_ download: WKDownload) { end(download, .done) }
@@ -367,11 +370,21 @@ final class DownloadFollower: NSObject, WKDownloadDelegate {
 
     private func end(_ download: WKDownload, _ state: Download.State) {
         guard Self.running[ObjectIdentifier(download)] != nil else { return }
-        // WebKit leaves what it has under the final name, in a place that was free before.
-        if state == .failed, let item { try? FileManager.default.removeItem(at: item.file) }
-        item?.state = state
+        let isInPlace = state == .done && finish()
+        item?.state = isInPlace ? .done : .failed
+        try? FileManager.default.removeItem(at: partial.deletingLastPathComponent())
         report()
         Self.running[ObjectIdentifier(download)] = nil
+    }
+
+    /// Puts the complete file in its place, or in another one if something is there by now.
+    private func finish() -> Bool {
+        guard let file = item?.file else { return false }
+        if (try? FileManager.default.moveItem(at: partial, to: file)) != nil { return true }
+        let other = Downloads.claim(file.lastPathComponent)
+        Downloads.release(file)
+        item?.file = other
+        return (try? FileManager.default.moveItem(at: partial, to: other)) != nil
     }
 
     private func report() { if let item { list?.update(item) } }
