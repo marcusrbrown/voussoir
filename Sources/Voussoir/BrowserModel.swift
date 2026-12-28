@@ -10,11 +10,12 @@ final class BrowserModel {
 
     private(set) var workspace: Workspace
     private(set) var pages: [Tab.ID: Page] = [:]
-    var commandBar: CommandBarMode?
+    // One bar at a time, as only one can have the keyboard.
+    var commandBar: CommandBarMode? { didSet { if commandBar != nil { isFinding = false } } }
     var isSidebarVisible = true
     /// The hidden sidebar lies over the page while the pointer is on it.
     var isSidebarPeeking = false
-    var isFinding = false
+    var isFinding = false { didSet { if isFinding { commandBar = nil } } }
     /// The row whose name is being edited.
     var renaming: UUID?
 

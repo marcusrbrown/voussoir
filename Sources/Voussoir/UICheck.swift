@@ -86,8 +86,13 @@ enum UICheck {
             check("⌘F takes the keys too", await until { (app.mainWindow!.firstResponder as? NSView)?.isDescendant(of: mainView.overlays.last ?? NSView()) == true }, app.mainWindow!.firstResponder)
             type("keys")
             check("and finds", await until { (model.currentPage?.findResult?.count ?? 0) > 0 }, model.currentPage?.findResult)
+            @MainActor func pageHasKeys() -> Bool { (app.mainWindow!.firstResponder as? NSView).map { $0.isDescendant(of: model.currentPage!.view) } == true }
+            press("t")
+            check("⌘T takes its place", await until { !model.isFinding && mainView.overlays.count == 1 && app.mainWindow!.firstResponder is NSTextView })
+            press("f")
+            check("and the other way round", await until { model.commandBar == nil && mainView.overlays.count == 1 && app.mainWindow!.firstResponder is NSTextView })
             hit("\u{1b}", 53)
-            check("until Esc", await until { !model.isFinding })
+            check("until Esc, which leaves the keys to the page", await until { !model.isFinding && mainView.overlays.isEmpty && pageHasKeys() }, app.mainWindow!.firstResponder)
             model.closeSelected()
             model.commandBar = .newTab
             model.submit(AddressInput("\(origin)/typed")!)
