@@ -20,7 +20,7 @@ Forking Cra, an MIT-licensed Arc replacement, is the other shortcut. It is too l
 
 Use Cra's prebuilt Chromium framework: Chrome's own framework plus an embedding layer. Voussoir is its own app on top of it.
 
-`scripts/engine.env` pins the engine release, its SHA-256 and the upstream commit the header comes from. `Sources/CraEngine/include/CraEngine.h` is that header, byte for byte. The app reaches the engine through `Page.swift` and `Engine.swift`.
+`scripts/engine.env` pins the engine release, its SHA-256 and the upstream commit the header comes from. `Sources/CraEngine/include/CraEngine.h` is that header, byte for byte. The app reaches the engine through `ChromiumPage.swift` and `Engine.swift`.
 
 ## Consequences
 

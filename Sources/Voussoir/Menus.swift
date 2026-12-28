@@ -1,17 +1,31 @@
 import AppKit
 import VoussoirCore
 
-private final class Action: NSObject {
+private final class Action: NSObject, NSMenuItemValidation {
     private let body: () -> Void
-    init(_ body: @escaping () -> Void) { self.body = body }
+    /// Whether the item has a checkmark; nil disables it.
+    private let isOn: () -> Bool?
+
+    init(isOn: @escaping () -> Bool? = { false }, _ body: @escaping () -> Void) {
+        self.isOn = isOn
+        self.body = body
+    }
+
     @objc func run(_ sender: Any?) { body() }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let isOn = isOn()
+        item.state = isOn == true ? .on : .off
+        return isOn != nil
+    }
 }
 
 /// A menu item that runs a closure.
 private func command(
-    _ title: String, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, _ body: @escaping () -> Void
+    _ title: String, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, isOn: @escaping () -> Bool? = { false },
+    _ body: @escaping () -> Void
 ) -> NSMenuItem {
-    let action = Action(body)
+    let action = Action(isOn: isOn, body)
     let item = NSMenuItem(title: title, action: #selector(Action.run(_:)), keyEquivalent: key)
     item.keyEquivalentModifierMask = modifiers
     item.target = action
@@ -117,6 +131,10 @@ enum Menus {
             command("Zoom In", "+") { page()?.zoom(by: 1) },
             command("Zoom Out", "-") { page()?.zoom(by: -1) },
             .separator(),
+            command("Use Safari's Engine for This Site", isOn: {
+                // Only for tabs: a little window in front has a page of its own.
+                LittleWindowController.key != nil ? nil : model.currentPage.flatMap { $0.url.hasPrefix("http") ? $0 is WebKitPage : nil }
+            }) { model.switchEngine() },
             command("Developer Tools", "i", [.command, .option]) { page()?.toggleDevTools() },
             system("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])

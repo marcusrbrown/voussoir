@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import WebKit
 import VoussoirCore
 
 /// Drives the real window through its main flows on made-up tabs, checks each
@@ -34,7 +35,7 @@ enum UICheck {
             }
             @MainActor func id(_ title: String) -> Tab.ID { model.workspace.spaces.flatMap { $0.pinned + $0.today }.flatMap(\.tabs).first { $0.title == title }!.id }
             @MainActor func painted(_ page: Page?) async -> Bool {
-                guard let page else { return false }
+                guard let page = page as? ChromiumPage else { return false }
                 return await until { page.browser.pictureSize != .zero && !page.isLoading }
             }
             @MainActor func picture(_ name: String) async {
@@ -155,7 +156,7 @@ enum UICheck {
             check("an extension's script runs in pages", ran == "ran", ran)
             let button = model.extensions.installed["Profile 1"]?.first { $0.name == "Check" }
             check("the extension is listed with its button", button?.hasAction == true, model.extensions.installed)
-            if let button, let page = model.currentPage {
+            if let button, let page = model.currentPage as? ChromiumPage {
                 let anchor = app.mainWindow!.convertPoint(toScreen: NSPoint(x: 100, y: 700))
                 do { try await model.extensions.press(button.id, on: page, anchor: anchor) } catch { check("its button works", false, error) }
                 var opened: String?
@@ -173,6 +174,8 @@ enum UICheck {
                 }
             }
 
+            await checkEngines(model: model, origin: origin, folder: folder, check: check, picture: picture)
+
             let arc = folder.appending(path: "arc", directoryHint: .isDirectory)
             do {
                 try makeArcFolder(arc)
@@ -187,6 +190,171 @@ enum UICheck {
             model.save()
             let saved = try? WorkspaceFile(url: app.paths.workspace).load()
             check("the workspace is saved", saved == .workspace(model.workspace))
+            print("DONE failures=\(failures)")
+            Engine.quit()
+        }
+        limit()
+    }
+
+    /// Sites that open in WebKit. The check server answers as localhost too, which makes another site of it.
+    private static func checkEngines(
+        model: BrowserModel, origin: String, folder: URL, check: @MainActor (String, Bool, @autoclosure () -> Any?) -> Void,
+        picture: @MainActor (String) async -> Void
+    ) async {
+        let site = origin.replacing("127.0.0.1", with: "localhost")
+        model.open("\(site)/film")
+        _ = await until { model.selectedTab?.title == "Page film" }
+        check("sites start in Chromium", model.currentPage is ChromiumPage, nil)
+        model.switchEngine()
+        check("a site can move to WebKit", await until { model.currentPage is WebKitPage && model.currentPage?.isLoading == false }, model.currentPage)
+        let agent = try? await model.currentPage?.evaluate("navigator.userAgent") as? String
+        check("which looks like Safari", agent?.contains(/Version\/[0-9.]+ Safari\//) == true && agent?.contains("Chrome") == false, agent)
+        await picture("8-webkit")
+
+        _ = try? await model.currentPage?.evaluate("window.open('/popup') === null", asUser: true)
+        check("a WebKit popup opens as a tab", await until { model.selectedTab?.title == "Page popup" }, model.selectedTab?.title)
+        let opener = try? await model.currentPage?.evaluate("opener !== null") as? Bool
+        check("with its opener", opener == true && model.currentPage is WebKitPage, opener)
+        _ = try? await model.currentPage?.evaluate("window.close()")
+        check("and can close itself", await until { model.selectedTab?.title != "Page popup" }, model.selectedTab?.title)
+
+        DownloadFollower.folder = folder.appending(path: "downloads", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: DownloadFollower.folder, withIntermediateDirectories: true)
+        weak var closed: WKWebView?
+        let window = NSApp.windows.first { $0.contentView is MainView }
+        /// Answers the question a download asks. False when none comes.
+        func answer(_ yes: Bool) async -> Bool {
+            guard await until({ window?.attachedSheet != nil }), let sheet = window?.attachedSheet else { return false }
+            window?.endSheet(sheet, returnCode: yes ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+            return true
+        }
+        for count in 1...2 {
+            model.open("\(site)/file")
+            closed = (model.currentPage as? WebKitPage)?.web
+            check("a download asks first", await answer(true), nil)
+            _ = await until { model.downloads.count == count }
+            model.closeSelected()
+        }
+        check("a closed page is gone", await until { closed == nil }, nil)
+        let saved = await until { model.downloads.filter { $0.state == .done }.count == 2 }
+        check("downloads from WebKit finish after their tab closes", saved, model.downloads)
+        check("and don't replace each other", Set(model.downloads.map(\.file.lastPathComponent)) == ["check.html", "check (1).html"], model.downloads)
+        model.open("\(origin)/sender")
+        _ = await until { model.selectedTab?.title == "Page sender" }
+        _ = try? await model.currentPage?.evaluate("void (location.href = '\(site)/file')")
+        check("so does one that a Chromium page led to", await answer(false), nil)
+        try? await Task.sleep(for: .milliseconds(300))
+        check("and no means no", model.downloads.count == 2 && window?.attachedSheet == nil, model.downloads)
+
+        model.open("\(origin)/start")
+        _ = await until { model.selectedTab?.title == "Page start" }
+        let tab = model.selectedTab?.id
+        _ = try? await model.currentPage?.evaluate("void (location.href = '\(site)/next')")
+        check("a link to such a site changes the engine", await until { model.currentPage is WebKitPage && model.selectedTab?.title == "Page next" }, model.selectedTab)
+        check("in the same tab", model.selectedTab?.id == tab, nil)
+
+        model.open("\(origin)/opener")
+        _ = await until { model.selectedTab?.title == "Page opener" }
+        let opening = model.currentPage
+        _ = try? await opening?.evaluate("void (addEventListener('message', event => { document.title = event.data }), window.open('\(site)/account'))", asUser: true)
+        check("a popup that has an opener keeps its engine", await until { model.selectedTab?.title == "Page account" && model.currentPage is ChromiumPage }, model.selectedTab)
+        _ = try? await model.currentPage?.evaluate("opener.postMessage('signed in', '*')")
+        check("and can answer it", await until { opening?.title == "signed in" }, opening?.title)
+        _ = try? await opening?.evaluate("void setTimeout(blank => { blank.location = '\(site)/later' }, 300, window.open(''))", asUser: true)
+        check("also one that opens blank", await until { model.selectedTab?.title == "Page later" && model.currentPage is ChromiumPage }, model.selectedTab)
+        let hasOpener = try? await model.currentPage?.evaluate("opener !== null") as? Bool
+        check("and keeps its opener", hasOpener == true, hasOpener)
+        _ = try? await opening?.evaluate(
+            "void Object.assign(document.createElement('a'), { href: '\(site)/linked', target: '_blank' }).click()", asUser: true)
+        check("a link to a new tab has none, and changes engine", await until { model.selectedTab?.title == "Page linked" && model.currentPage is WebKitPage }, model.selectedTab)
+
+        LittleWindowController.show("\(origin)/little", model: model)
+        let little = LittleWindowController.latest
+        _ = await until { little?.currentPage.title == "Page little" }
+        _ = try? await little?.currentPage.evaluate("void (location.href = '\(site)/moved')")
+        check("a little window changes too", await until { LittleWindowController.latest?.currentPage.title == "Page moved" && LittleWindowController.latest?.currentPage is WebKitPage }, nil)
+        LittleWindowController.latest?.close()
+
+        model.switchEngine()
+        check("and back to Chromium", await until { model.currentPage is ChromiumPage && model.currentPage?.title == "Page linked" }, model.currentPage)
+    }
+
+    /// Plays EZDRM's public test stream, which is protected with FairPlay, and sound from a tab that is not in front.
+    static func runStreaming(model: BrowserModel, origin: String) {
+        Task {
+            var failures = 0
+            @MainActor func check(_ name: String, _ passed: Bool, _ detail: Any?) {
+                if !passed { failures += 1 }
+                print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "nil")")")
+            }
+            model.open("\(origin)/stream")
+            _ = await until { model.selectedTab?.title == "Page stream" }
+            model.switchEngine()
+            _ = await until { model.selectedTab?.title == "Page stream" && model.currentPage?.isLoading == false }
+            let page = model.currentPage as? WebKitPage
+            // Its servers answer their own pages only, so this one takes their address.
+            page?.web?.loadSimulatedRequest(URLRequest(url: URL(string: "https://fps.ezdrm.com/demo/video/voussoir.html")!), responseHTML: """
+                <!doctype html><title>Protected</title><video id="v" muted playsinline style="width: 640px"></video><script>
+                window.steps = [];
+                const v = document.getElementById('v'), note = step => steps.push('' + step);
+                const asset = '09cc0377-6dd4-40cb-b09d-b582236e70fe';
+                // Apple's format for a key request: the stream's own data, then the asset and the certificate with their lengths.
+                const request = (start, certificate) => {
+                  const name = new Uint8Array(new Uint16Array([...asset].map(c => c.charCodeAt(0))).buffer);
+                  const length = bytes => new Uint8Array(new Uint32Array([bytes.byteLength]).buffer);
+                  return new Uint8Array([...start, ...length(name), ...name, ...length(certificate), ...certificate]);
+                };
+                v.addEventListener('error', () => note('video error ' + v.error?.message));
+                fetch('eleisure.cer').then(answer => answer.arrayBuffer()).then(certificate => {
+                  v.addEventListener('webkitneedkey', event => {
+                    v.webkitSetMediaKeys(new WebKitMediaKeys('com.apple.fps.1_0'));
+                    const session = v.webkitKeys.createSession('video/mp4', request(event.initData, new Uint8Array(certificate)));
+                    session.addEventListener('webkitkeymessage', async event => {
+                      const answer = await fetch('/api/licenses/' + asset, {
+                        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: event.message });
+                      note('license ' + answer.status);
+                      session.update(new Uint8Array(await answer.arrayBuffer()));
+                    });
+                    session.addEventListener('webkitkeyerror', () => note('key error ' + session.error?.systemCode));
+                  });
+                  v.src = 'ezdrm.m3u8';
+                  v.play().catch(note);
+                }).catch(note);
+                </script>
+                """)
+            var state: String?
+            for _ in 0..<80 where state?.hasPrefix("played") != true {
+                try? await Task.sleep(for: .milliseconds(250))
+                state = try? await page?.evaluate(
+                    "(v.currentTime > 2 ? 'played ' : 'at ' + v.currentTime + ' ') + v.videoWidth + 'x' + v.videoHeight + ' ' + steps.join(', ')") as? String
+            }
+            check("a FairPlay stream plays", state?.hasPrefix("played") == true, state)
+            print("INFO \(state ?? "nil")")
+
+            // Barely audible: WebKit does not count silence as playing.
+            let site = origin.replacing("127.0.0.1", with: "localhost")
+            model.open("\(site)/music")
+            _ = await until { model.selectedTab?.title == "Page music" }
+            model.switchEngine()
+            _ = await until { model.currentPage is WebKitPage && model.selectedTab?.title == "Page music" && model.currentPage?.isLoading == false }
+            let music = model.currentPage as? WebKitPage
+            _ = try? await music?.evaluate("""
+                (async () => {
+                  window.audio = new AudioContext(); const tone = audio.createOscillator(), quiet = audio.createGain();
+                  quiet.gain.value = 0.002; tone.connect(quiet).connect(audio.destination); tone.start(); await audio.resume();
+                })()
+                """)
+            check("a playing tab shows it", await until { music?.isAudible == true }, nil)
+            model.open("\(origin)/elsewhere")
+            try? await Task.sleep(for: .seconds(1))
+            let before = try? await music?.evaluate("audio.currentTime") as? Double
+            try? await Task.sleep(for: .seconds(3))
+            let after = try? await music?.evaluate("audio.currentTime") as? Double
+            check("and goes on playing behind another", (after ?? 0) - (before ?? 0) > 2.5 && music?.isAudible == true, [before, after])
+            weak var stream: WKWebView?, sound: WKWebView?
+            (stream, sound) = (page?.web, music?.web)
+            for (id, page) in model.pages where page is WebKitPage { model.close(id) }
+            check("closed pages are gone, and their sound with them", await until { stream == nil && sound == nil }, nil)
             print("DONE failures=\(failures)")
             Engine.quit()
         }
@@ -280,9 +448,14 @@ enum UICheck {
         view.layoutSubtreeIfNeeded()
         var layers = [(view.bounds, drawing(of: view))]
         for tab in model.visibleTabs {
-            guard let page = model.pages[tab.id], page.browser.pictureSize != .zero else { continue }
-            let picture: CGImage? = await withCheckedContinuation { done in
-                page.browser.copyPicture(in: NSRect(origin: .zero, size: page.browser.pictureSize), pixels: .zero) { done.resume(returning: $0?.copy()) }
+            guard let page = model.pages[tab.id] else { continue }
+            var picture: CGImage?
+            if let web = (page as? WebKitPage)?.web {
+                picture = try? await web.takeSnapshot(configuration: nil).cgImage(forProposedRect: nil, context: nil, hints: nil)
+            } else if let browser = (page as? ChromiumPage)?.browser, browser.pictureSize != .zero {
+                picture = await withCheckedContinuation { done in
+                    browser.copyPicture(in: NSRect(origin: .zero, size: browser.pictureSize), pixels: .zero) { done.resume(returning: $0?.copy()) }
+                }
             }
             if let picture { layers.append((page.view.convert(page.view.bounds, to: view), NSImage(cgImage: picture, size: page.view.bounds.size))) }
         }

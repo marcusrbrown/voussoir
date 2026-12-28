@@ -81,9 +81,17 @@ extension LittleWindowController: PageDelegate {
     func page(_ page: Page, opensTab url: String, inBackground: Bool) { model.open(url, using: page.profileID) }
 
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
-        let host = model.popupPage(profileID: page.profileID)
+        let host = model.popupPage(openedBy: page)
         _ = LittleWindowController(page: host, model: model)
         return host
+    }
+
+    func page(_ page: Page, fits url: String) -> Bool { model.page(page, fits: url) }
+
+    func page(_ page: Page, handsOff url: String) {
+        let next = LittleWindowController(page: model.pageForLittleWindow(url, profileID: page.profileID), model: model)
+        if let frame = window?.frame { next.window?.setFrame(frame, display: true) }
+        close()
     }
 
     func pageDidClose(_ page: Page) { close() }

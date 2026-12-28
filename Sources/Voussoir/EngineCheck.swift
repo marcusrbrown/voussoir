@@ -5,7 +5,7 @@ import VoussoirCore
 
 /// What scripts/check-app.sh asks for. In the environment, because AppKit and Chromium both open loose arguments as links.
 struct CheckRequest {
-    enum Kind: String { case engine, ui, blocker, loginSource = "login-source", logins }
+    enum Kind: String { case engine, ui, blocker, streaming, loginSource = "login-source", logins }
     let kind: Kind
     /// Where scripts/check-server.py answers.
     let origin: String
@@ -42,7 +42,7 @@ enum EngineCheck {
             }
             do {
                 print("INFO chromium \(CraEngineRuntime.chromiumVersion())")
-                let first = Page(url: "\(origin)/", profile: nil)
+                let first = ChromiumPage(url: "\(origin)/", profile: nil)
                 show(first)
                 await loaded(first)
                 report("load", first.title == "Page home", first.title)
@@ -55,11 +55,11 @@ enum EngineCheck {
                 report("painted", first.browser.pictureSize != .zero, first.browser.pictureSize)
 
                 _ = try await first.evaluate("document.cookie = 'who=first; max-age=600'; localStorage.who = 'first'")
-                let second = Page(url: "\(origin)/", profile: paths.profile("Profile 1"))
+                let second = ChromiumPage(url: "\(origin)/", profile: paths.profile("Profile 1"))
                 await loaded(second)
                 let leaked = try await second.evaluate("document.cookie + (localStorage.who ?? '')") as? String
                 report("profiles are separate", leaked == "", leaked)
-                let same = Page(url: "\(origin)/", profile: nil)
+                let same = ChromiumPage(url: "\(origin)/", profile: nil)
                 await loaded(same)
                 let shared = try await same.evaluate("document.cookie + ' ' + localStorage.who") as? String
                 report("one profile is shared by its tabs", shared == "who=first first", shared)
@@ -80,7 +80,7 @@ enum EngineCheck {
         }
     }
 
-    private static func show(_ page: Page) {
+    private static func show(_ page: ChromiumPage) {
         let window = NSWindow(
             contentRect: NSRect(x: 80, y: 80, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -98,16 +98,18 @@ enum EngineCheck {
 }
 
 private final class PopupHost: PageDelegate {
-    var popup: Page?
+    var popup: ChromiumPage?
 
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
-        popup = Page(url: nil, profile: nil)
+        popup = ChromiumPage(url: nil, profile: nil)
         return popup
     }
 
     func pageDidChange(_ page: Page) {}
     func page(_ page: Page, didLoadFavicon image: NSImage) {}
     func page(_ page: Page, opensTab url: String, inBackground: Bool) {}
+    func page(_ page: Page, fits url: String) -> Bool { true }
+    func page(_ page: Page, handsOff url: String) {}
     func pageDidClose(_ page: Page) {}
     func page(_ page: Page, didUpdate download: Download) {}
 }

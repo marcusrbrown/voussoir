@@ -23,6 +23,7 @@ final class BrowserModel {
     let extensions: Extensions
     @ObservationIgnored private let paths: AppPaths
     @ObservationIgnored private let file: WorkspaceFile
+    @ObservationIgnored private let webKitStores: WebKitStores
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private var archiver: Timer?
 
@@ -32,6 +33,7 @@ final class BrowserModel {
         self.workspace = workspace
         self.paths = paths
         file = WorkspaceFile(url: paths.workspace)
+        webKitStores = WebKitStores(paths: paths)
         extensions = Extensions(paths: paths, blocksAds: workspace.blocksAds)
         favicons = FaviconStore(folder: paths.root.appending(path: "Favicons", directoryHint: .isDirectory))
         reconcile()
@@ -72,8 +74,22 @@ final class BrowserModel {
         }
     }
 
-    private func makePage(url: String?, profileID: Profile.ID) -> Page {
-        Page(url: url, profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), delegate: self)
+    /// The address picks the engine. A popup without one gets its opener's, or the two could not talk.
+    private func makePage(url: String?, profileID: Profile.ID, openedBy opener: Page? = nil) -> Page {
+        if url.map(workspace.usesWebKit) ?? (opener is WebKitPage) {
+            return WebKitPage(url: url, profileID: profileID, store: webKitStores.id(for: profileID), delegate: self)
+        }
+        return ChromiumPage(url: url, profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), delegate: self)
+    }
+
+    /// Whether a page of the engine it has can go to `url`.
+    func page(_ page: Page, fits url: String) -> Bool { workspace.usesWebKit(url) == (page is WebKitPage) }
+
+    /// Shows an address in the tab with a new page, which gets the engine for it.
+    private func replacePage(of id: Tab.ID, with url: String) {
+        unload(id)
+        edit { $0.updateTab(id) { $0.url = url } }
+        if id == workspace.activeSpace.selectedTabID { currentPage?.focus() }
     }
 
     private func unload(_ id: Tab.ID) {
@@ -94,7 +110,11 @@ final class BrowserModel {
     }
 
     func submit(_ input: AddressInput) {
-        if commandBar == .editAddress, let page = currentPage { page.load(input.url) } else { open(input.url) }
+        if commandBar == .editAddress, let page = currentPage, let id = id(of: page) {
+            if self.page(page, fits: input.url) { page.load(input.url) } else { replacePage(of: id, with: input.url) }
+        } else {
+            open(input.url)
+        }
         commandBar = nil
         currentPage?.focus()
     }
@@ -209,6 +229,13 @@ final class BrowserModel {
         extensions.setBlocksAds(on)
     }
 
+    /// Moves the current page's whole site to the other engine.
+    func switchEngine() {
+        guard let page = currentPage, let id = id(of: page) else { return }
+        edit { $0.setUsesWebKit(!(page is WebKitPage), for: page.url) }
+        if !self.page(page, fits: page.url) { replacePage(of: id, with: page.url) }
+    }
+
     // MARK: Links from outside
 
     /// Opens a link another app sent. False when no rule claims it, so it belongs in a little window.
@@ -237,9 +264,12 @@ final class BrowserModel {
         return true
     }
 
-    func popupPage(profileID: Profile.ID) -> Page { makePage(url: nil, profileID: profileID) }
+    func popupPage(openedBy page: Page) -> Page { makePage(url: nil, profileID: page.profileID, openedBy: page) }
 
-    func pageForLittleWindow(_ url: String) -> Page { makePage(url: url, profileID: workspace.activeSpace.profileID) }
+    /// In the active space's profile, unless another page passes on its own.
+    func pageForLittleWindow(_ url: String, profileID: Profile.ID? = nil) -> Page {
+        makePage(url: url, profileID: profileID ?? workspace.activeSpace.profileID)
+    }
 
     // MARK: Saving
 
@@ -282,12 +312,14 @@ extension BrowserModel: PageDelegate {
 
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
         guard let opener = id(of: page), let space = workspace.space(using: page.profileID) else { return nil }
-        let host = makePage(url: nil, profileID: page.profileID)
+        let host = popupPage(openedBy: page)
         let id = workspace.open(url, in: space.id, after: opener, select: false)
         pages[id] = host
         edit { if !inBackground { $0.select(id) } }
         return host
     }
+
+    func page(_ page: Page, handsOff url: String) { if let id = id(of: page) { replacePage(of: id, with: url) } }
 
     func pageDidClose(_ page: Page) { if let id = id(of: page) { close(id) } }
 
