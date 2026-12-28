@@ -83,7 +83,26 @@ enum UICheck {
             check("⌥⌘← goes back", model.workspace.activeSpace.name == "Work", model.workspace.activeSpace.name)
             press("s")
             check("⌘S hides the sidebar", !model.isSidebarVisible)
+            let main = app.mainWindow!.contentView as! MainView
+            @MainActor func point(_ x: CGFloat) -> NSPoint { app.mainWindow!.convertPoint(toScreen: NSPoint(x: x, y: 300)) }
+            main.pointer = { point(5) }
+            main.peek()
+            check("the left edge brings it back over the page", await until { main.overlays.count == 2 })
+            await picture("5-peek")
+            check("where it stays under the pointer", model.isSidebarPeeking)
+            model.renaming = id("mail")
+            try? await Task.sleep(for: .milliseconds(200))
+            main.pointer = { point(700) }
+            try? await Task.sleep(for: .milliseconds(700))
+            check("and while a name is being edited", model.isSidebarPeeking, app.mainWindow!.firstResponder)
+            // A favorite has no field for its name, so nothing is being edited.
+            model.renaming = model.workspace.activeFavorites[0].id
+            check("and goes when the pointer leaves", await until { main.overlays.isEmpty })
+            model.renaming = nil
+            main.pointer = { point(5) }
+            main.peek()
             press("s")
+            check("⌘S keeps it open", await until { model.isSidebarVisible && !model.isSidebarPeeking && main.overlays.isEmpty })
             model.select(id("Page left"))
 
             model.isFinding = true
@@ -93,7 +112,7 @@ enum UICheck {
             model.rename(id("mail"), to: "renamed")
             try? await Task.sleep(for: .milliseconds(100))
             check("other changes leave the find bar alone", bar != nil && (app.mainWindow!.contentView as! MainView).overlays.first === bar)
-            await picture("5-find")
+            await picture("6-find")
             model.isFinding = false
 
             let issues = id("issues")
@@ -108,7 +127,7 @@ enum UICheck {
             check("in that space's profile", model.currentPage?.profileID == "Profile 1")
             _ = await painted(model.currentPage)
             app.mainWindow!.appearance = NSAppearance(named: .aqua)
-            await picture("6-second-space-light")
+            await picture("7-second-space-light")
 
             check("other links are left for a little window", !model.route("\(origin)/other"))
             LittleWindowController.show("\(origin)/other", model: model)

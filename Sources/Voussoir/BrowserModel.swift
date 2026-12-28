@@ -13,6 +13,8 @@ final class BrowserModel {
     private(set) var downloads: [Download] = []
     var commandBar: CommandBarMode?
     var isSidebarVisible = true
+    /// The hidden sidebar lies over the page while the pointer is on it.
+    var isSidebarPeeking = false
     var isFinding = false
     /// The row whose name is being edited.
     var renaming: UUID?
