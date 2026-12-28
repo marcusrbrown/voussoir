@@ -34,6 +34,7 @@ docs/decisions/   ADRs
 
 ```sh
 scripts/build-app.sh [debug|release]
+scripts/install-app.sh [app]
 scripts/test.sh
 scripts/check-app.sh
 scripts/update-engine.sh [engine-tag]
