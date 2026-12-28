@@ -177,6 +177,8 @@ final class MainView: NSView {
             findBar?.removeFromSuperview()
             findBar = page.map { add(FindBar(model: model, page: $0), fills: false) }
         }
+        // The keys were with a bar that is gone. Not when the user is in another window.
+        if let window, window.firstResponder === window, NSApp.keyWindow == nil || window.isKeyWindow { model.currentPage?.focus() }
         needsLayout = true
     }
 
@@ -190,6 +192,8 @@ final class MainView: NSView {
         host.sizingOptions = fills ? [] : [.intrinsicContentSize]
         host.safeAreaRegions = []
         addSubview(host)
+        // Its text field takes the keys once it is made, which must not wait for the next drawing.
+        host.layoutSubtreeIfNeeded()
         return host
     }
 

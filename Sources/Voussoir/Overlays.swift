@@ -6,7 +6,6 @@ struct CommandBarOverlay: View {
     let model: BrowserModel
     @State private var text: String
     @State private var selection = 0
-    @FocusState private var isFocused: Bool
 
     init(model: BrowserModel) {
         self.model = model
@@ -22,11 +21,16 @@ struct CommandBarOverlay: View {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search or enter an address", text: $text)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 18))
-                        .focused($isFocused)
-                        .onSubmit { run(rows) }
+                    BarField(prompt: "Search or enter an address", text: $text, size: 18) { command in
+                        switch command {
+                        case #selector(NSResponder.insertNewline): run(rows)
+                        case #selector(NSResponder.moveDown): selection = min(selection + 1, max(rows.count - 1, 0))
+                        case #selector(NSResponder.moveUp): selection = max(selection - 1, 0)
+                        case #selector(NSResponder.cancelOperation): close()
+                        default: return false
+                        }
+                        return true
+                    }
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 54)
@@ -49,15 +53,7 @@ struct CommandBarOverlay: View {
             .padding(.horizontal, 24)
             .padding(.top, 120)
         }
-        .onAppear {
-            isFocused = true
-            // The address is selected whole, so typing replaces it.
-            Task { NSApp.keyWindow?.firstResponder?.tryToPerform(#selector(NSText.selectAll(_:)), with: nil) }
-        }
         .onChange(of: text) { selection = 0 }
-        .onKeyPress(.downArrow) { selection = min(selection + 1, rows.count - 1); return .handled }
-        .onKeyPress(.upArrow) { selection = max(selection - 1, 0); return .handled }
-        .onExitCommand(perform: close)
     }
 
     private func close() {
@@ -77,6 +73,60 @@ struct CommandBarOverlay: View {
         case .space(let space): model.show(space.id)
         }
         close()
+    }
+}
+
+/// A text field that has the keys, and its whole text selected, from the moment it is in the window. SwiftUI's own gets
+/// them later, and until then what the user types goes to the page.
+struct BarField: NSViewRepresentable {
+    let prompt: String
+    @Binding var text: String
+    let size: CGFloat
+    /// Return, Esc and the arrows, by their AppKit names. True when it did something.
+    let onCommand: (Selector) -> Bool
+
+    final class Field: NSTextField {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.makeFirstResponder(self)
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: BarField
+        init(_ parent: BarField) { self.parent = parent }
+
+        func controlTextDidChange(_ notification: Notification) {
+            if let field = notification.object as? NSTextField { parent.text = field.stringValue }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            // Return and the arrows belong to an input method while it is composing.
+            !textView.hasMarkedText() && parent.onCommand(command)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> Field {
+        let field = Field(string: text)
+        field.placeholderString = prompt
+        field.setAccessibilityLabel(prompt)
+        field.font = .systemFont(ofSize: size)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.cell?.isScrollable = true
+        field.lineBreakMode = .byTruncatingTail
+        field.delegate = context.coordinator
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateNSView(_ field: Field, context: Context) {
+        context.coordinator.parent = self
+        if field.stringValue != text { field.stringValue = text }
     }
 }
 
@@ -127,15 +177,18 @@ struct FindBar: View {
     let model: BrowserModel
     let page: Page
     @State private var text = ""
-    @FocusState private var isFocused: Bool
 
     var body: some View {
         HStack(spacing: 6) {
-            TextField("Find in page", text: $text)
-                .textFieldStyle(.plain)
-                .focused($isFocused)
-                .frame(width: 180)
-                .onSubmit { page.find(text, forward: !NSEvent.modifierFlags.contains(.shift), isNewSearch: false) }
+            BarField(prompt: "Find in page", text: $text, size: 13) { command in
+                switch command {
+                case #selector(NSResponder.insertNewline): page.find(text, forward: !NSEvent.modifierFlags.contains(.shift), isNewSearch: false)
+                case #selector(NSResponder.cancelOperation): close()
+                default: return false
+                }
+                return true
+            }
+            .frame(width: 180)
             if let result = page.findResult, !text.isEmpty {
                 Text(result.count == 0 ? "No matches" : "\(result.active) of \(result.count)")
                     .foregroundStyle(.secondary).monospacedDigit()
@@ -151,9 +204,7 @@ struct FindBar: View {
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.12)))
         .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
         .padding(16)
-        .onAppear { isFocused = true }
         .onChange(of: text) { page.find(text, isNewSearch: true) }
-        .onExitCommand(perform: close)
         .onDisappear { page.stopFinding() }
     }
 
