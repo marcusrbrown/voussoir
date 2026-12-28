@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return Engine.quit()
         }
         let workspace = if case .workspace(let saved) = loaded { saved } else { Workspace.fresh() }
+        ChromiumPage.watchForCrashes()
         let model = BrowserModel(workspace: workspace, paths: paths)
         self.model = model
         controller = MainWindowController(model: model)

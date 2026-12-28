@@ -44,6 +44,7 @@ final class PageArea: NSView {
                 cards[id] = card
                 addSubview(card)
             }
+            CrashCover.update(card.page, in: card)
             card.isHidden = fills && id != selected
             card.setStyle(rounded: !fills && model.isSidebarVisible, focused: order.count > 1 && id == selected && !fills)
         }
@@ -160,6 +161,36 @@ final class CardView: NSView {
             if let self, event.window === window, window?.contentView?.hitTest(event.locationInWindow)?.isDescendant(of: self) == true { onPress() }
             return event
         }
+    }
+}
+
+/// Lies over a page whose process ended, which would otherwise be blank.
+struct CrashCover: View {
+    let page: Page
+
+    /// Covers the page in `view` when it has crashed, and uncovers it when it runs again.
+    static func update(_ page: Page, in view: NSView) {
+        let cover = view.subviews.first { $0 is NSHostingView<CrashCover> }
+        guard page.hasCrashed else { return cover?.removeFromSuperview() ?? () }
+        guard cover == nil else { return }
+        let host = NSHostingView(rootView: CrashCover(page: page))
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        host.frame = page.view.frame
+        host.autoresizingMask = [.width, .height]
+        view.addSubview(host, positioned: .above, relativeTo: page.view)
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 32)).foregroundStyle(.secondary)
+            Text("This page crashed").font(.title2)
+            Text(URL(string: page.url)?.host() ?? page.url).foregroundStyle(.secondary)
+            // Not the default button: that would take Return from the command bar and the other pane of a split.
+            Button("Load It Again") { page.reload() }.padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 

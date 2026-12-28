@@ -14,6 +14,7 @@ final class ChromiumPage: NSObject, Page {
     private(set) var canGoForward = false
     private(set) var isAudible = false
     private(set) var isFullscreen = false
+    private(set) var hasCrashed = false
     private(set) var findResult: (active: Int, count: Int)?
 
     let profileID: String
@@ -103,6 +104,17 @@ final class ChromiumPage: NSObject, Page {
             }
         }
         return try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] ?? [:]
+    }
+}
+
+extension ChromiumPage {
+    /// Tells pages when their process ends and when they have one again. Call once, before the first page.
+    static func watchForCrashes() {
+        guard CraEngineRuntime.responds(to: #selector(CraEngineRuntime.setPageEndedHandler(_:))) else { return }
+        // A tab that an extension put to sleep ends too, with a normal exit, and loads again when it is shown.
+        CraEngineRuntime.setPageEndedHandler { browser, ended, _ in
+            (browser.delegate as? ChromiumPage)?.hasCrashed = !ended.isEmpty && ended != "normal exit"
+        }
     }
 }
 
