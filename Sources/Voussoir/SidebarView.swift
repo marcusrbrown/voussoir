@@ -57,7 +57,7 @@ private struct Toolbar: View {
         HStack(spacing: 2) {
             Spacer()
             ExtensionsButton(model: model)
-            IconButton("sidebar.left", help: "Hide Sidebar (⌘S)") { model.isSidebarVisible = false }
+            IconButton("sidebar.left", help: model.isSidebarVisible ? "Hide Sidebar (⌘S)" : "Keep Sidebar Open (⌘S)") { model.isSidebarVisible.toggle() }
             IconButton("arrow.left", help: "Back (⌘[)") { model.currentPage?.goBack() }
                 .disabled(model.currentPage?.canGoBack != true)
             IconButton("arrow.right", help: "Forward (⌘])") { model.currentPage?.goForward() }
