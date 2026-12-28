@@ -46,4 +46,12 @@ check engine
 check ui
 check login-source
 check logins
+# With an import it can't finish, the app must stop before Chromium opens the profile.
+mkdir -p "$WORK/broken" && touch "$WORK/broken/Waiting import"
+if VOUSSOIR_DATA_DIR="$WORK/broken" VOUSSOIR_CHECK=engine VOUSSOIR_CHECK_ORIGIN="$ORIGIN" VOUSSOIR_CHECK_FOLDER="$PWD/$OUT" \
+  build/Voussoir.app/Contents/MacOS/Voussoir > "$OUT/broken.out" 2> "$OUT/broken.err" || [ -e "$WORK/broken/Chromium/Local State" ]; then
+  echo "FAIL started without its logins" >&2
+  exit 1
+fi
+echo "PASS stops when it can't prepare the logins"
 if [ "${1:-}" = --network ]; then check blocker; fi

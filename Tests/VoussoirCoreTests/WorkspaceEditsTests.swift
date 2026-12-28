@@ -221,6 +221,17 @@ private struct Fixture {
     #expect(target.spaces.first { $0.name == "Work" }?.profileID == "Default")
 }
 
+@Test func mergeKeepsTwoProfilesOfOneNameApart() {
+    var target = Workspace.fresh()
+    var x = Fixture()
+    x.workspace.addSpace(Space(name: "Third", profileID: "Profile 9"), profile: Profile(id: "Profile 9", name: "Job"))
+    target.merge(x.workspace)
+    target.merge(x.workspace)
+    #expect(target.profiles.map(\.name) == ["Personal", "Job", "Job"])
+    let other = target.spaces.first { $0.name == "Other" }, third = target.spaces.first { $0.name == "Third" }
+    #expect(other != nil && third != nil && other?.profileID != third?.profileID)
+}
+
 @Test func favoritesOfAProfileWithoutASpaceAreOutOfReach() {
     var x = Fixture()
     x.workspace.profiles[1].favorites = [tab("lonely", home: "lonely")]

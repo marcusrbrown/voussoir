@@ -109,7 +109,7 @@ enum LoginDatabase {
         init(old: LoginKey, new: LoginKey) { (self.old, self.new) = (old, new) }
     }
 
-    /// Encrypts every value in the file with another key, all of them or none.
+    /// Encrypts every value in the file with another key, all of them or none, and leaves nothing in SQLite's files beside it.
     static func recode(_ file: URL, from old: LoginKey, to new: LoginKey) throws -> Count {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
@@ -144,6 +144,7 @@ enum LoginDatabase {
             sqlite3_result_blob(context, recoded, Int32(recoded.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
         }, nil, nil, nil)
 
+        try run("PRAGMA journal_mode = DELETE")
         try run("BEGIN IMMEDIATE")
         for table in try names("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%'") {
             for column in try names("SELECT name FROM pragma_table_info('\(table)')") {

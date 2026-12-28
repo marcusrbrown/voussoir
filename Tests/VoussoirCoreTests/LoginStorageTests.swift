@@ -14,13 +14,16 @@ private final class Fixture {
 
     deinit { try? FileManager.default.removeItem(at: base) }
 
-    func write(_ values: [String], key: LoginKey, to file: URL) throws {
+    /// `inLog` leaves the rows in the file beside the database, for as long as the returned connection is open.
+    @discardableResult
+    func write(_ values: [String], key: LoginKey, to file: URL, inLog: Bool = false) throws -> OpaquePointer? {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         var db: OpaquePointer?
-        defer { sqlite3_close(db) }
+        defer { if !inLog { sqlite3_close(db) } }
         let rows = values.map { "('\($0)', x'\(key.encrypt(Data($0.utf8)).map { String(format: "%02x", $0) }.joined())')" }
         let sql = "CREATE TABLE cookies (name TEXT, encrypted_value BLOB); INSERT INTO cookies VALUES \(rows.joined(separator: ","))"
-        #expect(sqlite3_open(file.path, &db) == SQLITE_OK && sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        #expect(sqlite3_open(file.path, &db) == SQLITE_OK && sqlite3_exec(db, (inLog ? "PRAGMA journal_mode = WAL; " : "") + sql, nil, nil, nil) == SQLITE_OK)
+        return inLog ? db : nil
     }
 
     func read(_ file: URL, key: LoginKey) -> [String?] {
@@ -124,14 +127,59 @@ private final class Fixture {
     #expect(try FileManager.default.contentsOfDirectory(atPath: x.paths.root.path) == ["uses-keychain"])
 }
 
-/// Arc's real databases, whose secret a test can't have: they are read to the end, refused, and leave nothing behind.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["VOUSSOIR_ARC_DIR"] != nil)) func realArcLoginsNeedArcsSecret() throws {
+/// Chromium can leave its last changes in a file beside the database.
+@Test func anImportTakesChangesNotYetInTheDatabase() throws {
     let x = Fixture()
-    let userData = URL(filePath: ProcessInfo.processInfo.environment["VOUSSOIR_ARC_DIR"]!).appending(path: "User Data")
-    #expect(throws: LoginStorage.WrongKey.self) {
-        try x.storage.stageImport(from: userData, profiles: ["Default": "Default", "Profile 1": "Profile 1"], key: arcKey)
-    }
-    #expect(try FileManager.default.contentsOfDirectory(atPath: x.paths.root.path).isEmpty)
+    try x.storage.prepareEmpty()
+    let cookies = x.arc.appending(path: "Default/Cookies")
+    let writer = try x.write(["late"], key: arcKey, to: cookies, inLog: true)
+    defer { sqlite3_close(writer) }
+    #expect(try Data(contentsOf: cookies.deletingLastPathComponent().appending(path: "Cookies-wal")).count > 0)
+
+    try x.storage.stageImport(from: x.arc, profiles: ["Default": "Default"], key: arcKey) { "own" }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: x.paths.root.appending(path: "Waiting import/Default").path) == ["Cookies"])
+    try x.storage.prepare(mayUseKeychain: true) { "own" }
+    #expect(x.read(x.paths.profile("Default").appending(path: "Cookies"), key: ownKey) == ["late"])
+}
+
+@Test func anImportCutShortKeepsBothSides() throws {
+    let x = Fixture()
+    let files = FileManager.default
+    try x.storage.prepareEmpty()
+    let profile = x.paths.profile("Default"), replaced = x.paths.root.appending(path: "Replaced by import/Default")
+    try x.write(["mine"], key: ownKey, to: profile.appending(path: "Cookies"))
+    try Data("mine".utf8).write(to: profile.appending(path: "Cookies-journal"))
+    try x.write(["arc"], key: arcKey, to: x.arc.appending(path: "Default/Cookies"))
+    try x.storage.stageImport(from: x.arc, profiles: ["Default": "Default"], key: arcKey) { "own" }
+    // The launch ended after its first move.
+    try files.createDirectory(at: replaced, withIntermediateDirectories: true)
+    try files.moveItem(at: profile.appending(path: "Cookies"), to: replaced.appending(path: "Cookies"))
+
+    try x.storage.prepare(mayUseKeychain: true) { "own" }
+    #expect(x.read(profile.appending(path: "Cookies"), key: ownKey) == ["arc"])
+    #expect(!files.fileExists(atPath: profile.appending(path: "Cookies-journal").path))
+    #expect(try Data(contentsOf: replaced.appending(path: "Cookies-journal")) == Data("mine".utf8))
+    try files.removeItem(at: replaced.appending(path: "Cookies-journal"))
+    #expect(x.read(replaced.appending(path: "Cookies"), key: ownKey) == ["mine"])
+}
+
+@Test func anImportNeverWritesThroughALink() throws {
+    let x = Fixture()
+    try x.storage.prepareEmpty()
+    let original = x.base.appending(path: "elsewhere/Cookies")
+    try x.write(["arc"], key: arcKey, to: original)
+    try FileManager.default.createDirectory(at: x.arc.appending(path: "Default"), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: x.arc.appending(path: "Default/Cookies"), withDestinationURL: original)
+    try x.storage.stageImport(from: x.arc, profiles: ["Default": "Default"], key: arcKey) { "own" }
+    #expect(x.read(original, key: arcKey) == ["arc"])
+}
+
+@Test func aProfileWithOnlyPasswordsMovesToo() throws {
+    let x = Fixture()
+    let passwords = x.paths.profile("Profile 1").appending(path: "Login Data")
+    try x.write(["a"], key: .mock, to: passwords)
+    try x.storage.prepare(mayUseKeychain: true) { "own" }
+    #expect(x.read(passwords, key: ownKey) == ["a"])
 }
 
 @Test func nothingMovesWhileChromiumRuns() throws {

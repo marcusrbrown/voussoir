@@ -19,15 +19,29 @@ let extensions: [URL] = []
 let mayUseKeychain = Engine.isSignedByTeam
 #endif
 
+let app = VoussoirApplication.shared
 let logins = LoginStorage(paths: paths)
 do {
     try logins.prepare(mayUseKeychain: mayUseKeychain)
     #if DEBUG
     if request?.kind == .logins { try LoginCheck.importSource(request!, into: logins) }
     #endif
-} catch { NSLog("Voussoir: could not prepare the saved logins: \(error.localizedDescription)") }
+} catch {
+    // Chromium drops logins it can't read, and would keep new ones unprotected. Not starting it leaves the next launch to try again.
+    NSLog("Voussoir: could not prepare the saved logins: \(error.localizedDescription)")
+    #if DEBUG
+    if request != nil { exit(1) }
+    #endif
+    app.setActivationPolicy(.regular)
+    app.activate()
+    let alert = NSAlert()
+    alert.messageText = "Voussoir can't open your saved logins"
+    alert.informativeText = "\(error.localizedDescription)\n\nYour logins are still there. Open Voussoir again to retry."
+    alert.addButton(withTitle: "Quit")
+    alert.runModal()
+    exit(1)
+}
 
-let app = VoussoirApplication.shared
 let delegate = AppDelegate(paths: paths, logins: logins)
 app.delegate = delegate
 

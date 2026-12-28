@@ -266,7 +266,9 @@ extension Workspace {
         for profile in other.profiles {
             let new = profile.favorites.filter { !known.contains($0.id) }
             let match = profiles.firstIndex {
-                profile.id == Profile.defaultID ? $0.id == profile.id : $0.id != Profile.defaultID && $0.name == profile.name
+                // Two profiles can share a name, but never one's logins.
+                profile.id == Profile.defaultID ? $0.id == profile.id
+                    : $0.id != Profile.defaultID && $0.name == profile.name && !ids.values.contains($0.id)
             }
             if let match {
                 ids[profile.id] = profiles[match].id
