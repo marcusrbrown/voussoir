@@ -340,3 +340,18 @@ private let arcDirectory = ProcessInfo.processInfo.environment["VOUSSOIR_ARC_DIR
     #expect(first.spaces[0].pinned[0].id == second.spaces[0].pinned[0].id)
     #expect(first.spaces[0].id != first.spaces[0].pinned[0].id)
 }
+
+@Test(arguments: ["../Elsewhere", "..", "", "a/b"]) func aProfileNameThatLeadsElsewhereIsNotUsed(name: String) throws {
+    let sidebar = """
+        {"sidebar": {"containers": [{"global": {}}, {
+          "topAppsContainerIDs": [],
+          "spaces": ["S", {"id": "S", "title": "Odd", "profile": {"custom": {"_0": {"directoryBasename": "\(name)"}}},
+            "containerIDs": ["pinned", "P", "unpinned", "U"]}],
+          "items": [
+            "P", {"id": "P", "childrenIds": [], "data": {"itemContainer": {}}},
+            "U", {"id": "U", "childrenIds": [], "data": {"itemContainer": {}}}
+          ]}]}}
+        """
+    let result = try ArcImport.decode(sidebar: Data(sidebar.utf8), localState: nil, linkRouting: nil, windows: nil)
+    #expect(result.workspace.spaces.map(\.profileID) == ["Default"])
+}

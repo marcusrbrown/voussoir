@@ -163,6 +163,23 @@ private final class Fixture {
     #expect(x.read(replaced.appending(path: "Cookies"), key: ownKey) == ["mine"])
 }
 
+@Test func aSecondImportReplacesTheFirstOnesBackup() throws {
+    let x = Fixture()
+    let files = FileManager.default
+    try x.storage.prepareEmpty()
+    let cookies = x.paths.profile("Default").appending(path: "Cookies"), replaced = x.paths.root.appending(path: "Replaced by import")
+    try x.write(["mine"], key: ownKey, to: cookies)
+    for value in ["first", "second"] {
+        try? files.removeItem(at: x.arc)
+        try x.write([value], key: arcKey, to: x.arc.appending(path: "Default/Cookies"))
+        try x.storage.stageImport(from: x.arc, profiles: ["Default": "Default"], key: arcKey) { "own" }
+        #expect(!files.fileExists(atPath: replaced.path))
+        try x.storage.prepare(mayUseKeychain: true) { "own" }
+    }
+    #expect(x.read(cookies, key: ownKey) == ["second"])
+    #expect(x.read(replaced.appending(path: "Default/Cookies"), key: ownKey) == ["first"])
+}
+
 @Test func anImportNeverWritesThroughALink() throws {
     let x = Fixture()
     try x.storage.prepareEmpty()

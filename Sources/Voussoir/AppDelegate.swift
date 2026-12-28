@@ -100,9 +100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard version.compare(CraEngineRuntime.chromiumVersion(), options: .numeric) != .orderedDescending else {
             return report(title, "Arc has a newer Chromium (\(version)) than Voussoir (\(CraEngineRuntime.chromiumVersion())).")
         }
-        let profiles = Dictionary(imported.spaces.compactMap { space in
-            model.workspace.space(space.id).map { ($0.profileID, space.profileID) }
-        }, uniquingKeysWith: { first, _ in first })
+        guard let profiles = model.workspace.profileSources(in: imported) else {
+            return report(title, "Spaces from two Arc profiles share one profile in Voussoir, which would mix their logins. Delete those Spaces here, then import again.")
+        }
         Task { [logins] in
             do {
                 try await Task.detached { try logins.stageImport(from: userData, profiles: profiles, key: LoginKey(secret: LoginSecret.arc())) }.value

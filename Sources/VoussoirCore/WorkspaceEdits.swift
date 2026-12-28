@@ -263,12 +263,16 @@ extension Workspace {
 
         // The same folder name can be someone else's profile here, with its own logins.
         var ids: [Profile.ID: Profile.ID] = [:]
+        for space in other.spaces {
+            if let own = self.space(space.id) { ids[space.profileID] = ids[space.profileID] ?? own.profileID }
+        }
         for profile in other.profiles {
             let new = profile.favorites.filter { !known.contains($0.id) }
             let match = profiles.firstIndex {
+                if let id = ids[profile.id] { return $0.id == id }
+                if profile.id == Profile.defaultID { return $0.id == profile.id }
                 // Two profiles can share a name, but never one's logins.
-                profile.id == Profile.defaultID ? $0.id == profile.id
-                    : $0.id != Profile.defaultID && $0.name == profile.name && !ids.values.contains($0.id)
+                return $0.id != Profile.defaultID && $0.name == profile.name && !ids.values.contains($0.id)
             }
             if let match {
                 ids[profile.id] = profiles[match].id
@@ -286,6 +290,17 @@ extension Workspace {
             spaces.append(space)
         }
         for route in other.routes where !routes.contains(where: { $0.id == route.id }) { routes.append(route) }
+    }
+
+    /// For each profile here that the spaces of a merged workspace use, the profile it was there. Nil when two became one.
+    public func profileSources(in merged: Workspace) -> [Profile.ID: Profile.ID]? {
+        var sources: [Profile.ID: Profile.ID] = [:]
+        for space in merged.spaces {
+            guard let own = self.space(space.id)?.profileID else { continue }
+            guard sources[own, default: space.profileID] == space.profileID else { return nil }
+            sources[own] = space.profileID
+        }
+        return sources
     }
 
     /// A space no longer shows a tab that left it.

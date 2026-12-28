@@ -49,8 +49,6 @@ public struct LoginStorage: Sendable {
     /// That browser must not be running.
     public func stageImport(from userData: URL, profiles: [String: String], key: LoginKey, ownSecret: () throws -> String = LoginSecret.own) throws {
         try stage(Self.imported, in: waiting, from: userData, profiles: profiles, old: key, new: usesKeychain ? LoginKey(secret: try ownSecret()) : .mock)
-        // An earlier import's leftovers must not mix with this one's.
-        try remove(replaced)
     }
 
     public struct WrongKey: LocalizedError {
@@ -85,6 +83,8 @@ public struct LoginStorage: Sendable {
             try remove(partial)
             throw WrongKey()
         }
+        // What an earlier import replaced must be gone before this one can start replacing.
+        if folder == waiting { try remove(replaced) }
         try remove(folder)
         try files.moveItem(at: partial, to: folder)
     }

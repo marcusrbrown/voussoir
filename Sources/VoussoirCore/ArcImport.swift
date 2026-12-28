@@ -343,7 +343,10 @@ public enum ArcImport {
 
     /// Arc's profile object, in spaces and favorites, to a Chromium profile folder.
     private static func profileID(_ profile: Any?) -> Profile.ID {
-        value(profile, "custom", "_0", "directoryBasename") as? String ?? Profile.defaultID
+        // It names a folder, so it must not lead anywhere else.
+        guard let name = value(profile, "custom", "_0", "directoryBasename") as? String,
+              !["", ".", ".."].contains(name), !name.contains("/") else { return Profile.defaultID }
+        return name
     }
 
     /// Arc names a tab's icon file after the MD5 of the tab's ID.
