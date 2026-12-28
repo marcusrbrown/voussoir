@@ -52,8 +52,44 @@ enum UICheck {
             check("the page names its tab", await until { model.selectedTab?.title == "Page news" }, model.selectedTab?.title)
             await picture("2-tab")
 
-            model.commandBar = .newTab
+            model.currentPage?.focus()
+            press("t")
+            let mainView = app.mainWindow!.contentView as! MainView
+            check("⌘T opens the command bar", await until { mainView.overlays.last != nil && model.commandBar == .newTab })
+            check("which takes the keys at once", await until(tries: 4) { (app.mainWindow!.firstResponder as? NSView)?.isDescendant(of: mainView.overlays.last!) == true }, app.mainWindow!.firstResponder)
             await picture("3-command-bar")
+            check("and keeps them", (app.mainWindow!.firstResponder as? NSView)?.isDescendant(of: mainView.overlays.last!) == true, app.mainWindow!.firstResponder)
+            let selected = try? await model.currentPage?.evaluate("getSelection().toString()") as? String
+            check("without selecting the page's text", selected == "", selected)
+            // Letters go through the input system, which only serves the app in front.
+            @MainActor func type(_ text: String) { (app.mainWindow!.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+            @MainActor func hit(_ key: String, _ code: UInt16) {
+                let window = app.mainWindow!
+                window.sendEvent(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code)!)
+            }
+            type("\(origin)/keys")
+            try? await Task.sleep(for: .milliseconds(100))
+            hit("\r", 36)
+            check("what is typed there opens", await until { model.selectedTab?.title == "Page keys" }, model.selectedTab?.title)
+            press("l")
+            check("⌘L selects the address", await until {
+                (app.mainWindow!.firstResponder as? NSTextView).map { $0.string == "\(origin)/keys" && $0.selectedRange().length == $0.string.count } == true
+            }, app.mainWindow!.firstResponder)
+            hit("\u{1b}", 53)
+            check("Esc closes it", await until { model.commandBar == nil && mainView.overlays.isEmpty })
+            check("and gives the keys back to the page", await until {
+                (app.mainWindow!.firstResponder as? NSView).map { $0.isDescendant(of: model.currentPage!.view) } == true
+            }, app.mainWindow!.firstResponder)
+            press("f")
+            check("⌘F takes the keys too", await until { (app.mainWindow!.firstResponder as? NSView)?.isDescendant(of: mainView.overlays.last ?? NSView()) == true }, app.mainWindow!.firstResponder)
+            type("keys")
+            check("and finds", await until { (model.currentPage?.findResult?.count ?? 0) > 0 }, model.currentPage?.findResult)
+            hit("\u{1b}", 53)
+            check("until Esc", await until { !model.isFinding })
+            model.closeSelected()
+            model.commandBar = .newTab
             model.submit(AddressInput("\(origin)/typed")!)
             check("an address opens in a new tab", await until { model.selectedTab?.title == "Page typed" }, model.selectedTab?.title)
             check("and closes the command bar", model.commandBar == nil)
@@ -451,8 +487,8 @@ enum UICheck {
             .write(to: icons.appending(path: "b9ece18c950afbfa6b0fdbfa4ff731d3"))
     }
 
-    static func until(seconds: Int = 5, _ condition: @MainActor () -> Bool) async -> Bool {
-        for _ in 0..<(seconds * 20) {
+    static func until(seconds: Int = 5, tries: Int? = nil, _ condition: @MainActor () -> Bool) async -> Bool {
+        for _ in 0..<(tries ?? seconds * 20) {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(50))
         }
