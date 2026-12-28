@@ -482,13 +482,13 @@ private struct TabMenu: View {
     var body: some View {
         let section = model.workspace.section(of: tab.id)
         let split = model.workspace.split(with: tab.id)
+        let isFavorite = if case .favorites = section { true } else { false }
         Button("Copy Link") { copyToPasteboard(tab.url) }
-        Button("Rename…") { model.renaming = tab.id }
+        // Only a tab with a row of its own has a field to type in.
+        if split == nil, !isFavorite { Button("Rename…") { model.renaming = tab.id } }
         Divider()
         Button(tab.home == nil ? "Pin Tab" : "Move to Today") { model.togglePin(tab.id) }
-        if case .favorites = section {} else {
-            Button("Add to Favorites") { model.addToFavorites(tab.id) }
-        }
+        if !isFavorite { Button("Add to Favorites") { model.addToFavorites(tab.id) } }
         if let split {
             Button("Separate Split") { model.separate(split.id) }
         } else if let selected = model.selectedTab, selected.id != tab.id {

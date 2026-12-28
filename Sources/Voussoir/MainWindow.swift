@@ -151,7 +151,7 @@ final class MainView: NSView {
         return sidebar.frame.insetBy(dx: -24, dy: 0).contains(point)
             || NSEvent.pressedMouseButtons != 0
             || RunLoop.main.currentMode == .eventTracking
-            || model.renaming != nil
+            || (window.firstResponder as? NSTextView)?.isDescendant(of: sidebar) == true
             || window.childWindows?.contains { $0.isVisible && $0.className.contains("Popover") } == true
     }
 

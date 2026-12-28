@@ -90,8 +90,15 @@ enum UICheck {
             check("the left edge brings it back over the page", await until { main.overlays.count == 2 })
             await picture("5-peek")
             check("where it stays under the pointer", model.isSidebarPeeking)
+            model.renaming = id("mail")
+            try? await Task.sleep(for: .milliseconds(200))
             main.pointer = { point(700) }
+            try? await Task.sleep(for: .milliseconds(700))
+            check("and while a name is being edited", model.isSidebarPeeking, app.mainWindow!.firstResponder)
+            // A favorite has no field for its name, so nothing is being edited.
+            model.renaming = model.workspace.activeFavorites[0].id
             check("and goes when the pointer leaves", await until { main.overlays.isEmpty })
+            model.renaming = nil
             main.pointer = { point(5) }
             main.peek()
             press("s")
