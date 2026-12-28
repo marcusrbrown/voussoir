@@ -26,7 +26,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             window.title = model.selectedTab?.displayName ?? model.workspace.activeSpace.name
             let isFullscreen = model.currentPage?.isFullscreen == true
             for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                window.standardWindowButton(button)?.isHidden = !model.isSidebarVisible || isFullscreen
+                window.standardWindowButton(button)?.isHidden = !(model.isSidebarVisible || model.isSidebarPeeking) || isFullscreen
             }
             if isFullscreen != window.styleMask.contains(.fullScreen), isFullscreen || enteredForPage {
                 enteredForPage = isFullscreen
@@ -51,6 +51,7 @@ final class MainView: NSView {
     private let model: BrowserModel
     private let tint = NSView()
     private let sidebar: NSHostingView<SidebarView>
+    private let backing = SidebarBacking()
     private let pages: PageArea
     private var overlay: NSView?
     private var findBar: NSView?
@@ -60,6 +61,9 @@ final class MainView: NSView {
     private var scrollMonitor: Any?
     private let resizer = SidebarResizer()
     private var width: CGFloat
+    private var edge: NSTrackingArea?
+    /// Where the pointer is on the screen. The UI check sets its own.
+    var pointer: () -> NSPoint = { NSEvent.mouseLocation }
 
     private static let widthKey = "sidebarWidth"
 
@@ -79,7 +83,7 @@ final class MainView: NSView {
         material.autoresizingMask = [.width, .height]
         addSubview(material)
         tint.wantsLayer = true
-        for view in [tint, sidebar, pages, resizer] { addSubview(view) }
+        for view in [tint, pages, backing, sidebar, resizer] { addSubview(view) }
         resizer.onDrag = { [weak self] x in self?.setWidth(x) }
 
         track { [weak self] in
@@ -87,8 +91,12 @@ final class MainView: NSView {
             // A light wash, so the system's label colours stay readable on any theme.
             let color = model.workspace.activeSpace.color.map { NSColor(srgbRed: $0.red, green: $0.green, blue: $0.blue, alpha: 0.22) }
             tint.layer?.backgroundColor = color?.cgColor
-            sidebar.isHidden = !model.isSidebarVisible || model.currentPage?.isFullscreen == true
+            backing.tint = color
+            let wasHidden = sidebar.isHidden
+            sidebar.isHidden = !(model.isSidebarVisible || model.isSidebarPeeking) || model.currentPage?.isFullscreen == true
             resizer.isHidden = sidebar.isHidden
+            backing.isHidden = sidebar.isHidden || model.isSidebarVisible
+            if wasHidden, !backing.isHidden { slideIn() }
             needsLayout = true
         }
         track { [weak self] in self?.updateOverlays() }
@@ -104,6 +112,56 @@ final class MainView: NSView {
         width = min(max(x, 200), 420)
         UserDefaults.standard.set(width, forKey: Self.widthKey)
         needsLayout = true
+    }
+
+    // MARK: Peeking
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let edge { removeTrackingArea(edge) }
+        // Wider than the gap beside the page, which a quick pointer jumps over.
+        let area = NSTrackingArea(
+            rect: NSRect(x: 0, y: 0, width: 12, height: bounds.height), options: [.mouseEnteredAndExited, .activeInActiveApp], owner: self)
+        addTrackingArea(area)
+        edge = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        if event.trackingArea === edge { peek() } else { super.mouseEntered(with: event) }
+    }
+
+    /// Shows the hidden sidebar over the page until the pointer has left it.
+    func peek() {
+        guard !model.isSidebarVisible, !model.isSidebarPeeking, model.currentPage?.isFullscreen != true else { return }
+        model.isSidebarPeeking = true
+        Task { [weak self] in
+            // Asked again and again, because its menus and popovers take the pointer out of it.
+            var away = 0
+            while let self, !model.isSidebarVisible, away < 3 {
+                try? await Task.sleep(for: .milliseconds(100))
+                away = isSidebarInUse ? 0 : away + 1
+            }
+            self?.model.isSidebarPeeking = false
+        }
+    }
+
+    private var isSidebarInUse: Bool {
+        guard let window else { return false }
+        let point = convert(window.convertPoint(fromScreen: pointer()), from: nil)
+        return sidebar.frame.insetBy(dx: -24, dy: 0).contains(point)
+            || NSEvent.pressedMouseButtons != 0
+            || RunLoop.main.currentMode == .eventTracking
+            || (window.firstResponder as? NSTextView)?.isDescendant(of: sidebar) == true
+            || window.childWindows?.contains { $0.isVisible && $0.className.contains("Popover") } == true
+    }
+
+    private func slideIn() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let slide = CABasicAnimation(keyPath: "transform.translation.x")
+        slide.fromValue = -width
+        slide.duration = 0.15
+        slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        for view in [backing, sidebar] { view.layer?.add(slide, forKey: "slide") }
     }
 
     /// Rebuilt only when what they are for changes, or typed text would be lost whenever any tab loads.
@@ -123,7 +181,7 @@ final class MainView: NSView {
     }
 
     /// What covers the pages, back to front.
-    var overlays: [NSView] { [findBar, overlay].compactMap { $0 } }
+    var overlays: [NSView] { (backing.isHidden ? [] : [backing, sidebar]) + [findBar, overlay].compactMap { $0 } }
 
     private func add(_ view: some View, fills: Bool) -> NSView {
         let host = NSHostingView(rootView: view)
@@ -138,8 +196,9 @@ final class MainView: NSView {
         tint.frame = bounds
         overlay?.frame = bounds
         let isFullscreen = model.currentPage?.isFullscreen == true
-        let left = sidebar.isHidden ? PageArea.gap : width
+        let left = model.isSidebarVisible ? width : PageArea.gap
         sidebar.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
+        backing.frame = sidebar.frame
         resizer.frame = NSRect(x: width - 4, y: 0, width: 6, height: bounds.height)
         pages.frame = isFullscreen
             ? bounds
@@ -170,6 +229,27 @@ final class MainView: NSView {
             swipe = .nan
         }
         return true
+    }
+}
+
+/// What the sidebar lies on while it covers the page.
+private final class SidebarBacking: NSView {
+    var tint: NSColor? { didSet { needsDisplay = true } }
+    override var wantsUpdateLayer: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        shadow = NSShadow()
+        layer?.shadowOpacity = 0.3
+        layer?.shadowRadius = 12
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func updateLayer() {
+        let base = NSColor.windowBackgroundColor
+        layer?.backgroundColor = (tint.flatMap { base.blended(withFraction: $0.alphaComponent, of: $0.withAlphaComponent(1)) } ?? base).cgColor
     }
 }
 
