@@ -18,7 +18,8 @@ enum DownloadCheck {
             @MainActor func named(_ name: String) -> Download? { model.downloads.items.first { $0.file.lastPathComponent == name } }
             let (work, home) = (model.workspace.spaces[0].id, model.workspace.spaces[1].id)
             model.open("\(request.origin)/file", in: work)
-            check("a download finishes", await UICheck.until { named("check.html")?.state == .done }, model.downloads.items)
+            // All of it is there at once, but Chromium can take over ten seconds to finish a new profile's first on a slow machine.
+            check("a download finishes", await UICheck.until(seconds: 30) { named("check.html")?.state == .done }, model.downloads.items)
             check("without asking where to put it", !NSApp.windows.contains { $0 is NSSavePanel }, NSApp.windows)
             model.open("\(request.origin)/file", in: home)
             check("one in another profile has its own row and file", await UICheck.until { named("check (1).html")?.state == .done } && model.downloads.items.count == 2, model.downloads.items)
