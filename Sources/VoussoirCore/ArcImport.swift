@@ -18,6 +18,8 @@ public enum ArcImport {
     }
 
     public enum Failure: Error, Equatable {
+        /// A profile whose name is not a folder name.
+        case oddProfile(String)
         case notFound
         case unreadable(String)
         case noSpaces
@@ -82,6 +84,8 @@ public enum ArcImport {
         }
 
         let profiles = reader.profiles(localState, used: spaces.map(\.profileID) + favorites.keys, favorites: favorites)
+        // They name folders, so none may lead anywhere else.
+        if let odd = profiles.first(where: { ["", ".", ".."].contains($0.id) || $0.id.contains("/") }) { throw Failure.oddProfile(odd.id) }
         let routes = reader.routes(linkRouting, spaceIDs: spaceIDs)
 
         var activeSpaceID = first.id
@@ -343,7 +347,9 @@ public enum ArcImport {
 
     /// Arc's profile object, in spaces and favorites, to a Chromium profile folder.
     private static func profileID(_ profile: Any?) -> Profile.ID {
-        value(profile, "custom", "_0", "directoryBasename") as? String ?? Profile.defaultID
+        guard value(profile, "custom") != nil else { return Profile.defaultID }
+        // Without a name it is not the default profile either; the empty one stops the import.
+        return value(profile, "custom", "_0", "directoryBasename") as? String ?? ""
     }
 
     /// Arc names a tab's icon file after the MD5 of the tab's ID.

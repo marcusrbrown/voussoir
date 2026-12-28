@@ -3,7 +3,7 @@
 A small, open-source, Mac-native browser to replace Arc.
 
 > [!WARNING]
-> Early development. There are no releases and it is not ready for daily use. Development builds use Chromium's mock keychain, so saved cookies and passwords are not protected by the macOS Keychain. Don't sign in with real accounts or import real logins.
+> Early development. There are no releases and it is not ready for daily use. A build protects saved cookies and passwords with the macOS Keychain only when it is signed with a certificate, which `scripts/build-app.sh` does when this Mac has an Apple Development one (a free Apple account in Xcode is enough). Don't sign in to real accounts in an unsigned build.
 
 ## What works
 
@@ -14,9 +14,9 @@ A small, open-source, Mac-native browser to replace Arc.
 - A little window for links from other apps, and rules that send links to a space
 - Chrome extensions, Manifest V2 included, with toolbar buttons
 - Ad blocking with uBlock Origin
-- Import of Arc's spaces, tabs, folders, splits, favorites, link rules and site icons
+- Import of Arc's spaces, tabs, folders, splits, favorites, link rules and site icons, and in a signed build its logins, passwords, cards, history and site data
 
-Not yet: logins and history from Arc, Touch ID passkeys, DRM streaming, private windows, automatic updates, the local API. [The roadmap](docs/roadmap.md) has the order.
+Not yet: Touch ID passkeys, DRM streaming, private windows, automatic updates, the local API. [The roadmap](docs/roadmap.md) has the order.
 
 No account and no telemetry. On its own, Voussoir contacts GitHub for uBlock Origin (unless ad blocking is off) and the Chromium services that update extensions, certificate lists and Safe Browsing lists.
 

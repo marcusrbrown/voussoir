@@ -12,7 +12,7 @@ enum Engine {
     /// Starts Chromium and blocks until quit. `onReady` runs once pages can be made.
     /// Returns false when Chromium did not start, which includes another running copy holding the same data folder.
     /// `extensions` are unpacked extension folders to load in every profile.
-    static func run(paths: AppPaths, extensions: [URL] = [], onReady: @escaping () -> Void) -> Bool {
+    static func run(paths: AppPaths, useKeychain: Bool, extensions: [URL] = [], onReady: @escaping () -> Void) -> Bool {
         keepChromeAppControllerOut()
         if !extensions.isEmpty {
             CraEngineRuntime.setExtensionPaths(extensions.map(\.path), profiles: extensions.map { _ in "*" }.joined(separator: ","))
@@ -23,8 +23,7 @@ enum Engine {
             logPath: paths.engineLog.path,
             locale: nil,
             useChromeStyle: false,
-            // An ad hoc signature changes on every build, so macOS would ask for Keychain access each time.
-            useMockKeychain: true
+            useMockKeychain: !useKeychain
         )
         guard started else { return false }
         var ready = false
@@ -35,6 +34,23 @@ enum Engine {
         CraEngineRuntime.runMessageLoop()
         CraEngineRuntime.shutdown()
         return ready
+    }
+
+    /// An ad hoc signature changes on every build, so macOS would ask for Keychain access each time. A team's does not.
+    static var isSignedByTeam: Bool {
+        var code: SecCode?, file: SecStaticCode?, info: CFDictionary?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code, SecCodeCopyStaticCode(code, [], &file) == errSecSuccess, let file,
+              SecCodeCopySigningInformation(file, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else { return false }
+        return (info as? [CFString: Any])?[kSecCodeInfoTeamIdentifier] is String
+    }
+
+    /// Quits, and starts this app again once it is gone.
+    static func relaunch() {
+        let waiter = Process()
+        waiter.executableURL = URL(filePath: "/bin/sh")
+        waiter.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec open \"$1\"", "\(getpid())", Bundle.main.bundlePath]
+        try? waiter.run()
+        quit()
     }
 
     static func quit() { CraEngineRuntime.closeAllBrowsersAndQuit() }

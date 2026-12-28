@@ -1,6 +1,6 @@
 #!/bin/bash
-# Runs build/Voussoir.app (a debug build) on a throwaway profile and local pages: first what the engine can do, then the
-# window's main flows. Pictures of the window go to build/check. With --network it also installs the real uBlock Origin.
+# Runs build/Voussoir.app (a debug build) on a throwaway profile and local pages: what the engine can do, the window's
+# main flows, and moving logins between profiles. Pictures of the window go to build/check. With --network it also installs the real uBlock Origin.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,11 +21,12 @@ trap cleanup EXIT
 until [ -s "$WORK/port" ]; do sleep 0.1; done
 ORIGIN="http://127.0.0.1:$(cat "$WORK/port")"
 
-# check <engine|ui|blocker>: the app must report no failures, quit by itself and exit 0.
+# check <engine|ui|login-source|logins|blocker>: the app must report no failures, quit by itself and exit 0.
 check() {
   local name="$1" status=0
   # The windows stay behind others, where Chromium would stop drawing.
   VOUSSOIR_DATA_DIR="$WORK/$name" VOUSSOIR_CHECK="$name" VOUSSOIR_CHECK_ORIGIN="$ORIGIN" VOUSSOIR_CHECK_FOLDER="$PWD/$OUT" \
+    VOUSSOIR_CHECK_SOURCE="$WORK/login-source" \
     build/Voussoir.app/Contents/MacOS/Voussoir \
     --disable-backgrounding-occluded-windows --disable-renderer-backgrounding > "$OUT/$name.out" 2> "$OUT/$name.err" &
   APP=$!
@@ -43,4 +44,14 @@ check() {
 
 check engine
 check ui
+check login-source
+check logins
+# With an import it can't finish, the app must stop before Chromium opens the profile.
+mkdir -p "$WORK/broken" && touch "$WORK/broken/Waiting import"
+if VOUSSOIR_DATA_DIR="$WORK/broken" VOUSSOIR_CHECK=engine VOUSSOIR_CHECK_ORIGIN="$ORIGIN" VOUSSOIR_CHECK_FOLDER="$PWD/$OUT" \
+  build/Voussoir.app/Contents/MacOS/Voussoir > "$OUT/broken.out" 2> "$OUT/broken.err" || [ -e "$WORK/broken/Chromium/Local State" ]; then
+  echo "FAIL started without its logins" >&2
+  exit 1
+fi
+echo "PASS stops when it can't prepare the logins"
 if [ "${1:-}" = --network ]; then check blocker; fi

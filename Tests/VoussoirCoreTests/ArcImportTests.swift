@@ -340,3 +340,31 @@ private let arcDirectory = ProcessInfo.processInfo.environment["VOUSSOIR_ARC_DIR
     #expect(first.spaces[0].pinned[0].id == second.spaces[0].pinned[0].id)
     #expect(first.spaces[0].id != first.spaces[0].pinned[0].id)
 }
+
+@Test(arguments: ["../Elsewhere", "..", "", "a/b"]) func aProfileNameThatLeadsElsewhereStopsTheImport(name: String) throws {
+    func decode(space: String, listed: String) throws -> ArcImport.Result {
+        let sidebar = """
+            {"sidebar": {"containers": [{"global": {}}, {
+              "topAppsContainerIDs": [],
+              "spaces": [
+                "S", {"id": "S", "title": "Mine", "containerIDs": ["pinned", "P", "unpinned", "U"]},
+                "T", {"id": "T", "title": "Odd", "profile": {"custom": {"_0": \(space)}},
+                  "containerIDs": ["pinned", "Q", "unpinned", "V"]}],
+              "items": [
+                "P", {"id": "P", "childrenIds": [], "data": {"itemContainer": {}}},
+                "U", {"id": "U", "childrenIds": [], "data": {"itemContainer": {}}},
+                "Q", {"id": "Q", "childrenIds": [], "data": {"itemContainer": {}}},
+                "V", {"id": "V", "childrenIds": [], "data": {"itemContainer": {}}}
+              ]}]}}
+            """
+        let localState = #"{"profile": {"info_cache": {"\#(listed)": {"name": "Job"}}}}"#
+        return try ArcImport.decode(sidebar: Data(sidebar.utf8), localState: Data(localState.utf8), linkRouting: nil, windows: nil)
+    }
+    let good = #"{"directoryBasename": "Profile 1"}"#
+    #expect(throws: ArcImport.Failure.oddProfile(name)) { try decode(space: #"{"directoryBasename": "\#(name)"}"#, listed: "Profile 1") }
+    for nameless in ["{}", #"{"directoryBasename": null}"#, #"{"directoryBasename": 1}"#] {
+        #expect(throws: ArcImport.Failure.oddProfile("")) { try decode(space: nameless, listed: "Profile 1") }
+    }
+    #expect(try decode(space: good, listed: "Profile 1").workspace.spaces.map(\.profileID) == ["Default", "Profile 1"])
+    #expect(throws: ArcImport.Failure.oddProfile(name)) { try decode(space: good, listed: name) }
+}

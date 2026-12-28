@@ -221,6 +221,33 @@ private struct Fixture {
     #expect(target.spaces.first { $0.name == "Work" }?.profileID == "Default")
 }
 
+@Test func mergeKeepsTwoProfilesOfOneNameApart() {
+    var target = Workspace.fresh()
+    var x = Fixture()
+    x.workspace.addSpace(Space(name: "Third", profileID: "Profile 9"), profile: Profile(id: "Profile 9", name: "Job"))
+    target.merge(x.workspace)
+    target.merge(x.workspace)
+    #expect(target.profiles.map(\.name) == ["Personal", "Job", "Job"])
+    let other = target.spaces.first { $0.name == "Other" }, third = target.spaces.first { $0.name == "Third" }
+    #expect(other != nil && third != nil && other?.profileID != third?.profileID)
+}
+
+@Test func aProfileOfTheSameNameDoesNotTakeAnotherOnesPlace() {
+    var target = Workspace.fresh()
+    var x = Fixture()
+    target.merge(x.workspace)
+    let before = target.spaces.first { $0.name == "Other" }?.profileID
+    x.workspace.addSpace(Space(name: "Third", profileID: "Profile 0"), profile: Profile(id: "Profile 0", name: "Job"))
+    x.workspace.profiles.sort { $0.id < $1.id }
+    target.merge(x.workspace)
+    let third = target.spaces.first { $0.name == "Third" }!.profileID
+    #expect(target.spaces.first { $0.name == "Other" }?.profileID == before && third != before)
+    #expect(target.profileSources(in: x.workspace) == ["Default": "Default", before!: "Profile 1", third: "Profile 0"])
+
+    for index in target.spaces.indices where target.spaces[index].name == "Third" { target.spaces[index].profileID = before! }
+    #expect(target.profileSources(in: x.workspace) == nil)
+}
+
 @Test func favoritesOfAProfileWithoutASpaceAreOutOfReach() {
     var x = Fixture()
     x.workspace.profiles[1].favorites = [tab("lonely", home: "lonely")]
