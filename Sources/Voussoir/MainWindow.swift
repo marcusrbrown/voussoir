@@ -47,7 +47,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 }
 
 /// Sidebar on the left, pages on the right, overlays on top.
-final class MainView: NSVisualEffectView {
+final class MainView: NSView {
     private let model: BrowserModel
     private let tint = NSView()
     private let sidebar: NSHostingView<SidebarView>
@@ -73,9 +73,11 @@ final class MainView: NSVisualEffectView {
         let saved = UserDefaults.standard.double(forKey: Self.widthKey)
         width = saved > 0 ? saved : 252
         super.init(frame: NSRect(x: 0, y: 0, width: 1280, height: 820))
-        material = .sidebar
-        blendingMode = .behindWindow
-        state = .followsWindowActiveState
+        // Beside the pages, never around them: whatever lies inside a material is blended into it.
+        let material = NSVisualEffectView(frame: bounds)
+        material.material = .sidebar
+        material.autoresizingMask = [.width, .height]
+        addSubview(material)
         tint.wantsLayer = true
         for view in [tint, sidebar, pages, resizer] { addSubview(view) }
         resizer.onDrag = { [weak self] x in self?.setWidth(x) }
