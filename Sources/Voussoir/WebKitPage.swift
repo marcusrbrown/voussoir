@@ -25,6 +25,8 @@ final class WebKitPage: NSObject, Page {
     @ObservationIgnored private var zoomLevel = 0.0
     /// The address behind the error page on screen.
     @ObservationIgnored private var failedURL: String?
+    /// Whether the user asked for the load under way. A page that starts a download by itself has to ask.
+    @ObservationIgnored private var isByUser = false
 
     /// `store` identifies the profile's cookies and site data. A nil `url` makes a host for a popup.
     init(url: String?, profileID: String, store: UUID, delegate: PageDelegate? = nil) {
@@ -105,6 +107,7 @@ final class WebKitPage: NSObject, Page {
     func load(_ url: String) {
         guard let address = URL(string: url) else { return }
         failedURL = nil
+        isByUser = true
         web?.load(URLRequest(url: address))
     }
 
@@ -188,6 +191,8 @@ final class WebKitPage: NSObject, Page {
 extension WebKitPage: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = action.request.url, let scheme = url.scheme?.lowercased() else { return .allow }
+        // Our own load comes through here as well, and says nothing about the user.
+        isByUser = action.isByUser || (isByUser && action.sourceFrame.isMainFrame && url.absoluteString == webView.url?.absoluteString)
         if action.shouldPerformDownload { return .download }
         guard ["http", "https", "about", "blob", "data"].contains(scheme) else {
             // Another app's link, as in Spotify's "Open in Desktop app". Never local files, and never without the user.
@@ -273,7 +278,7 @@ extension WebKitPage: WKUIDelegate {
         return await panel.beginSheetModal(for: window) == .OK ? panel.urls : nil
     }
 
-    private func ask(_ message: String, from host: String?, button: String, canCancel: Bool = true) async -> Bool {
+    fileprivate func ask(_ message: String, from host: String?, button: String, canCancel: Bool = true) async -> Bool {
         guard let window = web?.window else { return false }
         let alert = NSAlert()
         alert.messageText = host ?? "This page"
@@ -296,11 +301,11 @@ extension WKNavigationAction {
 
 extension WebKitPage {
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        DownloadFollower.follow(download, of: self)
+        DownloadFollower.follow(download, of: self, isByUser: isByUser)
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        DownloadFollower.follow(download, of: self)
+        DownloadFollower.follow(download, of: self, isByUser: isByUser)
     }
 }
 
@@ -312,22 +317,27 @@ final class DownloadFollower: NSObject, WKDownloadDelegate {
     private static var nextID: UInt32 = 1 << 31
 
     private let page: WebKitPage
+    private let isByUser: Bool
     private weak var delegate: PageDelegate?
     private var item: Download?
 
-    private init(page: WebKitPage) {
+    private init(page: WebKitPage, isByUser: Bool) {
         self.page = page
+        self.isByUser = isByUser
         delegate = page.delegate
     }
 
-    static func follow(_ download: WKDownload, of page: WebKitPage) {
-        let follower = DownloadFollower(page: page)
+    static func follow(_ download: WKDownload, of page: WebKitPage, isByUser: Bool) {
+        let follower = DownloadFollower(page: page, isByUser: isByUser)
         running[ObjectIdentifier(download)] = follower
         download.delegate = follower
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
         let name = URL(filePath: suggestedFilename).lastPathComponent as NSString
+        if !isByUser {
+            guard await page.ask("Download “\(name)”?", from: response.url?.host(), button: "Download") else { return nil }
+        }
         var file = Self.folder.appending(path: name as String), number = 1
         while FileManager.default.fileExists(atPath: file.path) {
             let numbered = "\(name.deletingPathExtension) (\(number))"

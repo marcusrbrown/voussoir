@@ -16,12 +16,12 @@ A tab's page is drawn by one of two engines, picked by its address: WebKit for t
 
 - A link or an address that belongs to the other engine opens there in the same tab. The tab's back history does not move with it.
 - A WebKit page stays in WebKit wherever its own links lead, because signing in often goes through another site and back.
-- A popup gets its opener's engine, or the two could not talk to each other.
+- A popup that has an opener stays in the opener's engine, or the two could not talk to each other. A link to a new tab has none.
 - The list has the services' players, not whole companies. Other sites sign people in through addresses such as `accounts.spotify.com`, and that has to finish in the engine it started in.
 
 ## Consequences
 
 - Each profile has separate logins in WebKit, so a service asks to sign in once more.
 - Chrome extensions, uBlock Origin included, do not run in WebKit pages.
-- WebKit keeps its data in `~/Library/WebKit/dev.mrbro.voussoir`, outside `VOUSSOIR_DATA_DIR`. The identifier of each store comes from the data folder and the profile, so test runs never share a real one.
+- WebKit keeps its data in `~/Library/WebKit/dev.mrbro.voussoir`, outside `VOUSSOIR_DATA_DIR`. The identifier of each store comes from the profile and a number in the data folder (`webkit-stores`). A new data folder therefore starts signed out, but deleting one leaves its WebKit data behind.
 - A few conveniences use private WebKit names, each behind a check that they exist: the speaker on a playing tab, Picture in Picture and the inspector.

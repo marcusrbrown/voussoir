@@ -40,7 +40,7 @@ scripts/update-engine.sh [engine-tag]
 open build/Voussoir.app
 ```
 
-`VOUSSOIR_DATA_DIR` moves all data; use it to stay off your real profile.
+`VOUSSOIR_DATA_DIR` moves all data except what WebKit tabs store, which stays in `~/Library/WebKit/dev.mrbro.voussoir` under identifiers of its own. Use it to stay off your real profile.
 
 ## Verification
 

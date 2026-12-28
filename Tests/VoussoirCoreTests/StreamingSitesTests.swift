@@ -39,8 +39,19 @@ import Testing
     #expect(try JSONDecoder().decode(Workspace.self, from: JSONSerialization.data(withJSONObject: saved)) == workspace)
 }
 
-@Test func everyProfileHasItsOwnWebKitStore() {
-    let paths = AppPaths(root: URL(filePath: "/a")), other = AppPaths(root: URL(filePath: "/b"))
-    #expect(paths.webKitStore(for: "Default") == paths.webKitStore(for: "Default"))
-    #expect(Set([paths.webKitStore(for: "Default"), paths.webKitStore(for: "Profile 1"), other.webKitStore(for: "Default")]).count == 3)
+@Test func webKitLoginsBelongToTheDataFolder() throws {
+    let files = FileManager.default
+    let paths = AppPaths(root: files.temporaryDirectory.appending(path: "voussoir-webkit-\(UUID().uuidString)", directoryHint: .isDirectory))
+    defer { try? files.removeItem(at: paths.root) }
+    func stores() throws -> [UUID] {
+        try files.createDirectory(at: paths.root, withIntermediateDirectories: true)
+        let stores = WebKitStores(paths: paths)
+        return [stores.id(for: "Default"), stores.id(for: "Profile 1")]
+    }
+    let first = try stores()
+    #expect(first[0] != first[1])
+    #expect(try stores() == first)
+    // The same place again, but a new folder.
+    try files.removeItem(at: paths.root)
+    #expect(try Set(stores()).isDisjoint(with: first))
 }

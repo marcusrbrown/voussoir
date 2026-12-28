@@ -233,12 +233,30 @@ enum UICheck {
         check("downloads from WebKit finish after their tab closes", saved, model.downloads)
         check("and don't replace each other", Set(model.downloads.map(\.file.lastPathComponent)) == ["check.html", "check (1).html"], model.downloads)
 
+        model.open("\(site)/pushy")
+        let window = NSApp.windows.first { $0.contentView is MainView }
+        check("a page has to ask for a download of its own", await until { window?.attachedSheet != nil } && model.downloads.count == 2, model.downloads)
+        if let sheet = window?.attachedSheet { window?.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+        try? await Task.sleep(for: .milliseconds(300))
+        check("and no means no", model.downloads.count == 2 && window?.attachedSheet == nil, model.downloads)
+
         model.open("\(origin)/start")
         _ = await until { model.selectedTab?.title == "Page start" }
         let tab = model.selectedTab?.id
         _ = try? await model.currentPage?.evaluate("void (location.href = '\(site)/next')")
         check("a link to such a site changes the engine", await until { model.currentPage is WebKitPage && model.selectedTab?.title == "Page next" }, model.selectedTab)
         check("in the same tab", model.selectedTab?.id == tab, nil)
+
+        model.open("\(origin)/opener")
+        _ = await until { model.selectedTab?.title == "Page opener" }
+        let opening = model.currentPage
+        _ = try? await opening?.evaluate("void (addEventListener('message', event => { document.title = event.data }), window.open('\(site)/account'))", asUser: true)
+        check("a popup that has an opener keeps its engine", await until { model.selectedTab?.title == "Page account" && model.currentPage is ChromiumPage }, model.selectedTab)
+        _ = try? await model.currentPage?.evaluate("opener.postMessage('signed in', '*')")
+        check("and can answer it", await until { opening?.title == "signed in" }, opening?.title)
+        _ = try? await opening?.evaluate(
+            "void Object.assign(document.createElement('a'), { href: '\(site)/linked', target: '_blank' }).click()", asUser: true)
+        check("a link to a new tab has none, and changes engine", await until { model.selectedTab?.title == "Page linked" && model.currentPage is WebKitPage }, model.selectedTab)
 
         LittleWindowController.show("\(origin)/little", model: model)
         let little = LittleWindowController.latest
@@ -248,7 +266,7 @@ enum UICheck {
         LittleWindowController.latest?.close()
 
         model.switchEngine()
-        check("and back to Chromium", await until { model.currentPage is ChromiumPage && model.currentPage?.title == "Page next" }, model.currentPage)
+        check("and back to Chromium", await until { model.currentPage is ChromiumPage && model.currentPage?.title == "Page linked" }, model.currentPage)
     }
 
     /// Plays EZDRM's public test stream, which is protected with FairPlay, and sound from a tab that is not in front.

@@ -108,7 +108,8 @@ private final class PopupHost: PageDelegate {
     func pageDidChange(_ page: Page) {}
     func page(_ page: Page, didLoadFavicon image: NSImage) {}
     func page(_ page: Page, opensTab url: String, inBackground: Bool) {}
-    func page(_ page: Page, handsOff url: String) -> Bool { false }
+    func page(_ page: Page, fits url: String) -> Bool { true }
+    func page(_ page: Page, handsOff url: String) {}
     func pageDidClose(_ page: Page) {}
     func page(_ page: Page, didUpdate download: Download) {}
 }

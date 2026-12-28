@@ -20,12 +20,15 @@ final class ChromiumPage: NSObject, Page {
     @ObservationIgnored private var findSession = UUID()
     @ObservationIgnored private var devToolsWindow: NSWindow?
     @ObservationIgnored weak var delegate: PageDelegate?
+    @ObservationIgnored private let isPopup: Bool
+    @ObservationIgnored private var staysInChromium = false
 
     /// `profile` is the absolute path of a Chromium profile folder; nil is the default profile.
     /// A nil `url` makes a host for a popup the engine is about to open.
     init(url: String?, profile: URL?, delegate: PageDelegate? = nil) {
         self.url = url ?? ""
         self.delegate = delegate
+        isPopup = url == nil
         profileID = profile?.lastPathComponent ?? "Default"
         super.init()
         browser = CraBrowser(
@@ -100,6 +103,8 @@ extension ChromiumPage: CraBrowserDelegate {
     func browser(_ browser: CraBrowser, didChangeURL url: String) {
         self.url = url
         delegate?.pageDidChange(self)
+        // The engine never asks about the first address of a popup.
+        if isPopup, !staysInChromium, delegate?.page(self, fits: url) == false { leave(for: url, isStopped: false) }
     }
 
     func browser(_ browser: CraBrowser, didChangeLoading loading: Bool, canGoBack: Bool, canGoForward: Bool) {
@@ -128,7 +133,19 @@ extension ChromiumPage: CraBrowserDelegate {
 
     func browser(_ browser: CraBrowser, handsOffNavigationToURL url: String, method: String) -> Bool {
         // A form's content can't move to another engine.
-        method == "GET" && delegate?.page(self, handsOff: url) == true
+        guard method == "GET", !staysInChromium, delegate?.page(self, fits: url) == false else { return false }
+        leave(for: url, isStopped: true)
+        return true
+    }
+
+    /// Makes way for a page of the other engine, unless this is a window whose opener waits to hear from it, as for signing in.
+    private func leave(for url: String, isStopped: Bool) {
+        // The engine is in the middle of telling us, so this page can't go yet.
+        Task {
+            guard isPopup, (try? await evaluate("opener !== null")) as? Bool == true else { return delegate?.page(self, handsOff: url) ?? () }
+            staysInChromium = true
+            if isStopped { load(url) }
+        }
     }
 
     func browserDidClose(_ browser: CraBrowser) {

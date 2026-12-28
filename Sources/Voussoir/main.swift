@@ -53,7 +53,7 @@ let ran = Engine.run(paths: paths, useKeychain: logins.usesKeychain, extensions:
     case .ui, .blocker, .streaming:
         try! UICheck.prepare(paths, origin: request!.origin)
         // WebKit keeps these outside the throwaway folder, and in use until the app is gone. The script removes them.
-        for profile in ["Default", "Profile 1"] { print("STORE \(paths.webKitStore(for: profile))") }
+        for profile in ["Default", "Profile 1"] { print("STORE \(WebKitStores(paths: paths).id(for: profile))") }
         delegate.start(inBackground: true)
         if request?.kind == .blocker { return UICheck.runBlocker(model: delegate.model!, origin: request!.origin) }
         if request?.kind == .streaming { return UICheck.runStreaming(model: delegate.model!, origin: request!.origin) }

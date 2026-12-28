@@ -39,7 +39,7 @@ scripts/test.sh                 # unit tests (after the engine is downloaded)
 scripts/check-app.sh            # drives the built debug app; pictures go to build/check
 ```
 
-Data lives in `~/Library/Application Support/Voussoir`. Set `VOUSSOIR_DATA_DIR` to move all of it.
+Data lives in `~/Library/Application Support/Voussoir`. Set `VOUSSOIR_DATA_DIR` to move it. WebKit tabs keep their cookies and site data in `~/Library/WebKit/dev.mrbro.voussoir`; to be rid of those as well, delete that folder.
 
 ## Engine
 

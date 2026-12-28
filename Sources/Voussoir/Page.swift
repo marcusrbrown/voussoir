@@ -55,8 +55,10 @@ protocol PageDelegate: AnyObject {
     /// The page opened another one (window.open, target=_blank). Return a page of the same engine made with a nil URL,
     /// which becomes it and keeps the link to its opener, or nil to block it.
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page?
-    /// A Chromium page is about to go to an address. True stops it, because a page of the other engine takes over.
-    func page(_ page: Page, handsOff url: String) -> Bool
+    /// Whether a page of this engine is right for an address.
+    func page(_ page: Page, fits url: String) -> Bool
+    /// The page stopped before an address that doesn't fit it. A page of the other engine takes its place.
+    func page(_ page: Page, handsOff url: String)
     /// The page closed itself.
     func pageDidClose(_ page: Page)
     func page(_ page: Page, didUpdate download: Download)

@@ -23,6 +23,7 @@ final class BrowserModel {
     let extensions: Extensions
     @ObservationIgnored private let paths: AppPaths
     @ObservationIgnored private let file: WorkspaceFile
+    @ObservationIgnored private let webKitStores: WebKitStores
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private var archiver: Timer?
 
@@ -32,6 +33,7 @@ final class BrowserModel {
         self.workspace = workspace
         self.paths = paths
         file = WorkspaceFile(url: paths.workspace)
+        webKitStores = WebKitStores(paths: paths)
         extensions = Extensions(paths: paths, blocksAds: workspace.blocksAds)
         favicons = FaviconStore(folder: paths.root.appending(path: "Favicons", directoryHint: .isDirectory))
         reconcile()
@@ -75,13 +77,13 @@ final class BrowserModel {
     /// The address picks the engine. A popup without one gets its opener's, or the two could not talk.
     private func makePage(url: String?, profileID: Profile.ID, openedBy opener: Page? = nil) -> Page {
         if url.map(workspace.usesWebKit) ?? (opener is WebKitPage) {
-            return WebKitPage(url: url, profileID: profileID, store: paths.webKitStore(for: profileID), delegate: self)
+            return WebKitPage(url: url, profileID: profileID, store: webKitStores.id(for: profileID), delegate: self)
         }
         return ChromiumPage(url: url, profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), delegate: self)
     }
 
     /// Whether a page of the engine it has can go to `url`.
-    private func fits(_ page: Page, _ url: String) -> Bool { workspace.usesWebKit(url) == (page is WebKitPage) }
+    func page(_ page: Page, fits url: String) -> Bool { workspace.usesWebKit(url) == (page is WebKitPage) }
 
     /// Shows an address in the tab with a new page, which gets the engine for it.
     private func replacePage(of id: Tab.ID, with url: String) {
@@ -109,7 +111,7 @@ final class BrowserModel {
 
     func submit(_ input: AddressInput) {
         if commandBar == .editAddress, let page = currentPage, let id = id(of: page) {
-            if fits(page, input.url) { page.load(input.url) } else { replacePage(of: id, with: input.url) }
+            if self.page(page, fits: input.url) { page.load(input.url) } else { replacePage(of: id, with: input.url) }
         } else {
             open(input.url)
         }
@@ -231,7 +233,7 @@ final class BrowserModel {
     func switchEngine() {
         guard let page = currentPage, let id = id(of: page) else { return }
         edit { $0.setUsesWebKit(!(page is WebKitPage), for: page.url) }
-        if !fits(page, page.url) { replacePage(of: id, with: page.url) }
+        if !self.page(page, fits: page.url) { replacePage(of: id, with: page.url) }
     }
 
     // MARK: Links from outside
@@ -310,10 +312,6 @@ extension BrowserModel: PageDelegate {
 
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
         guard let opener = id(of: page), let space = workspace.space(using: page.profileID) else { return nil }
-        if page is ChromiumPage, !fits(page, url) {
-            self.page(page, opensTab: url, inBackground: inBackground)
-            return nil
-        }
         let host = popupPage(openedBy: page)
         let id = workspace.open(url, in: space.id, after: opener, select: false)
         pages[id] = host
@@ -321,12 +319,7 @@ extension BrowserModel: PageDelegate {
         return host
     }
 
-    func page(_ page: Page, handsOff url: String) -> Bool {
-        guard !fits(page, url), let id = id(of: page) else { return false }
-        // The page is still asking, so it can't go yet.
-        Task { if pages[id] === page { replacePage(of: id, with: url) } }
-        return true
-    }
+    func page(_ page: Page, handsOff url: String) { if let id = id(of: page) { replacePage(of: id, with: url) } }
 
     func pageDidClose(_ page: Page) { if let id = id(of: page) { close(id) } }
 

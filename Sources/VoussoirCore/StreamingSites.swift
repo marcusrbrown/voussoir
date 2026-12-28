@@ -50,10 +50,23 @@ extension Workspace {
     }
 }
 
-extension AppPaths {
-    /// WebKit keeps its data by identifier, outside our folder. Each profile of each data folder has its own.
-    public func webKitStore(for profile: Profile.ID) -> UUID {
-        let digest = Array(SHA256.hash(data: Data("\(root.path)|\(profile)".utf8)))
+/// WebKit keeps cookies and site data by identifier, in ~/Library/WebKit rather than in our folder. The identifiers come
+/// from a number that is kept in the folder, so a new folder never starts with an old one's logins.
+public struct WebKitStores: Sendable {
+    private let seed: String
+
+    public init(paths: AppPaths) {
+        let file = paths.root.appending(path: "webkit-stores")
+        if let saved = try? String(contentsOf: file, encoding: .utf8), UUID(uuidString: saved) != nil {
+            seed = saved
+        } else {
+            seed = UUID().uuidString
+            try? seed.write(to: file, atomically: true, encoding: .utf8)
+        }
+    }
+
+    public func id(for profile: Profile.ID) -> UUID {
+        let digest = Array(SHA256.hash(data: Data("\(seed)|\(profile)".utf8)))
         return digest.withUnsafeBytes { NSUUID(uuidBytes: $0.bindMemory(to: UInt8.self).baseAddress!) as UUID }
     }
 }
