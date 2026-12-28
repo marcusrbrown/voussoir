@@ -26,11 +26,12 @@ final class ChromiumPage: NSObject, Page {
     @ObservationIgnored private var staysInChromium = false
     @ObservationIgnored private static let launch = UUID().uuidString
     /// Downloads under way, the list each is in, and the pages of its profile that closed meanwhile.
-    @ObservationIgnored private static var downloading: [Download.ID: (list: Downloads, profileID: String, closed: [ChromiumPage])] = [:]
+    @ObservationIgnored private static var downloading: [Download.ID: (number: UInt32, list: Downloads, store: String, closed: [ChromiumPage])] = [:]
 
     /// `profile` is the absolute path of a Chromium profile folder; nil is the default profile.
+    /// A private page shares nothing with the profile, only with other private pages.
     /// A nil `url` makes a host for a popup the engine is about to open.
-    init(url: String?, profile: URL?, delegate: PageDelegate? = nil) {
+    init(url: String?, profile: URL?, isPrivate: Bool = false, delegate: PageDelegate? = nil) {
         self.url = url ?? ""
         self.delegate = delegate
         isPopup = url == nil
@@ -38,11 +39,24 @@ final class ChromiumPage: NSObject, Page {
         super.init()
         browser = CraBrowser(
             frame: NSRect(x: 0, y: 0, width: 1024, height: 768), url: url, delegate: self,
-            incognito: false, profilePath: profile?.path
+            incognito: isPrivate, profilePath: profile?.path
         )
     }
 
     var view: NSView { browser.containerView }
+    /// Whose cookies and downloads the page has.
+    private var store: String { browser.isIncognito ? Self.privateStore : profileID }
+    private static let privateStore = "Private"
+    static var isDownloadingPrivately: Bool { downloading.values.contains { $0.store == privateStore } }
+
+    /// Stops the downloads of a window that closes. The engine finds one by its number alone, so one that shares it with
+    /// another profile's is left to finish.
+    static func stopDownloads(in list: Downloads) {
+        for download in downloading.values where download.list === list {
+            guard downloading.values.count(where: { $0.number == download.number }) == 1 else { continue }
+            CraEngineRuntime.controlDownload(download.number, action: .cancel)
+        }
+    }
 
     func load(_ url: String) { browser.loadURL(url) }
     func reload(ignoringCache: Bool) { ignoringCache ? browser.reloadIgnoringCache() : browser.reload() }
@@ -56,7 +70,7 @@ final class ChromiumPage: NSObject, Page {
     func close() {
         // Once its own page is gone, the engine reports a download through the page of its profile that had the focus last,
         // if that still exists.
-        for (id, download) in Self.downloading where download.profileID == profileID {
+        for (id, download) in Self.downloading where download.store == store {
             Self.downloading[id]!.closed.append(self)
             let key = NSApp.keyWindow
             browser.setFocused(true)
@@ -151,6 +165,10 @@ extension ChromiumPage: CraBrowserDelegate {
         delegate?.page(self, opensTab: url, inBackground: background)
     }
 
+    func browser(_ browser: CraBrowser, requestsWindowWithURL url: String, kind: CraLinkWindow) {
+        delegate?.page(self, opensWindow: url, isPrivate: kind == .incognito || browser.isIncognito)
+    }
+
     func browser(_ browser: CraBrowser, popupHostForURL url: String, inBackground background: Bool) -> CraBrowser? {
         (delegate?.page(self, popupFor: url, inBackground: background) as? ChromiumPage)?.browser
     }
@@ -187,8 +205,8 @@ extension ChromiumPage: CraBrowserDelegate {
     }
 
     func browser(_ browser: CraBrowser, didUpdateDownload info: CraDownloadInfo) {
-        // Every profile counts its own from 1.
-        let id = "\(Self.launch) \(profileID) \(info.identifier)"
+        // Every profile counts its own from 1, and so do private pages.
+        let id = "\(Self.launch) \(store) \(info.identifier)"
         guard let list = Self.downloading[id]?.list ?? delegate?.downloads else { return }
         let state: Download.State
         switch info.state {
@@ -201,7 +219,7 @@ extension ChromiumPage: CraBrowserDelegate {
         @unknown default: return
         }
         // Before it has a place, as the page can close while the user picks one.
-        if info.state != .inProgress { Self.downloading[id] = nil } else if Self.downloading[id] == nil { Self.downloading[id] = (list, profileID, []) }
+        if info.state != .inProgress { Self.downloading[id] = nil } else if Self.downloading[id] == nil { Self.downloading[id] = (info.identifier, list, store, []) }
         guard !info.fullPath.isEmpty else { return }
         list.update(Download(id: id, file: URL(fileURLWithPath: info.fullPath), source: info.url, profileID: profileID, state: state))
     }

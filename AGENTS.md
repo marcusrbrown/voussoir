@@ -13,6 +13,7 @@
 - The vendored `CraEngine.h` stays byte-identical to upstream. It changes only through `scripts/update-engine.sh`.
 - No account, no telemetry.
 - Importers never write to the source browser.
+- A private window's `BrowserModel` has no file, and whatever one of its pages opens stays private.
 - Private browsing data never goes into tests, logs, commits or issues.
 - No code from GPL projects such as Nook, Ora, Helium or Rio: this is MIT.
 

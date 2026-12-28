@@ -22,7 +22,7 @@ trap cleanup EXIT
 until [ -s "$WORK/port" ]; do sleep 0.1; done
 ORIGIN="http://127.0.0.1:$(cat "$WORK/port")"
 
-# check <engine|ui|downloads|login-source|logins|blocker|streaming>: the app must report no failures, quit by itself and exit 0.
+# check <engine|ui|downloads|private|login-source|logins|blocker|streaming>: the app must report no failures, quit by itself and exit 0.
 check() {
   local name="$1" status=0
   # The windows stay behind others, where Chromium would stop drawing.
@@ -49,6 +49,14 @@ check() {
 check engine
 check ui
 check downloads
+check private
+# The first search shows that the second would find something.
+grep -rqa news "$WORK/private" || { echo "FAIL found no trace of the main window's pages" >&2; exit 1; }
+if grep -rla only-in-private "$WORK/private"; then
+  echo "FAIL a private window left something behind" >&2
+  exit 1
+fi
+echo "PASS private windows leave nothing behind"
 check login-source
 check logins
 # With an import it can't finish, the app must stop before Chromium opens the profile.

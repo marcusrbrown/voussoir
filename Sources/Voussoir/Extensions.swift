@@ -73,10 +73,35 @@ final class Extensions {
             if let problem { throw Problem(message: problem) }
             blockerProblem = nil
             reload()
+            if id == Profile.defaultID { allowBlockerInPrivate() }
         } catch {
             package = nil
             blockerProblem = (error as? Problem)?.message ?? error.localizedDescription
             NSLog("Voussoir: uBlock Origin was not installed: %@", "\(error)")
+        }
+    }
+
+    /// Lets uBlock Origin work in private windows, which Chrome leaves to a switch on its extensions page. The profile
+    /// remembers it. The extension starts again when it changes, so only then.
+    func allowBlockerInPrivate() {
+        guard blocksAds, installed[Profile.defaultID]?.contains(where: { $0.id == UBlockOrigin.extensionID }) == true else { return }
+        let page = ChromiumPage(url: "chrome://extensions", profile: nil)
+        Task {
+            defer { page.close() }
+            let allow = """
+                (async () => {
+                  const id = '\(UBlockOrigin.extensionID)', ours = chrome.developerPrivate;
+                  if ((await ours.getExtensionInfo(id)).incognitoAccess.isActive) return 'was on';
+                  await ours.updateExtensionConfiguration({ extensionId: id, incognitoAccess: true });
+                  return (await ours.getExtensionInfo(id)).incognitoAccess.isActive ? 'on' : 'off';
+                })()
+                """
+            var result: String?
+            for _ in 0..<50 where result == nil {
+                try? await Task.sleep(for: .milliseconds(100))
+                result = try? await page.evaluate(allow) as? String
+            }
+            if result != "on", result != "was on" { NSLog("Voussoir: uBlock Origin does not run in private windows: %@", result ?? "no answer") }
         }
     }
 

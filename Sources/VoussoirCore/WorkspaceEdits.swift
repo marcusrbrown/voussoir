@@ -263,6 +263,17 @@ extension Workspace {
         self = new
     }
 
+    /// What a private window starts with: the user's choices, and none of their tabs or rules.
+    public func forPrivateWindow() -> Workspace {
+        let profile = Profile(id: Profile.defaultID, name: "Private")
+        let space = Space(name: "Private", icon: .symbol("eyeglasses"), color: ThemeColor(red: 0.35, green: 0.25, blue: 0.5), profileID: profile.id)
+        var new = Workspace(profiles: [profile], spaces: [space], activeSpaceID: space.id)
+        (new.blocksAds, new.webKitSites, new.savedPreferences) = (blocksAds, webKitSites, savedPreferences)
+        new.preferences.archiveAfterHours = nil
+        new.preferences.linkSpaceID = nil
+        return new
+    }
+
     /// Adds another workspace's profiles, spaces and rules. Spaces and tabs already here stay as they are, so an import can
     /// run twice. Its Today tabs count as fresh from now.
     public mutating func merge(_ other: Workspace, now: Date = .now) {

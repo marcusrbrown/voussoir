@@ -2,6 +2,7 @@ import AppKit
 import CraEngine
 import Observation
 import VoussoirCore
+import WebKit
 
 /// The open window's state: the saved workspace and the live pages behind its tabs.
 @Observable
@@ -22,17 +23,24 @@ final class BrowserModel {
     let favicons: FaviconStore
     let extensions: Extensions
     let downloads: Downloads
+    /// A private window's model saves nothing, and its pages keep their data in memory until the last such window closes.
+    let isPrivate: Bool
+    /// Opens a private window with a link.
+    @ObservationIgnored var openPrivately: (String) -> Void = { _ in }
     @ObservationIgnored private let paths: AppPaths
-    @ObservationIgnored private let file: WorkspaceFile
-    @ObservationIgnored private let webKitStores: WebKitStores
+    /// Nil in a private window.
+    @ObservationIgnored private let file: WorkspaceFile?
+    @ObservationIgnored private let webKitStore: (Profile.ID) -> WKWebsiteDataStore
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private var archiver: Timer?
 
     init(workspace: Workspace, paths: AppPaths) {
         self.workspace = workspace
         self.paths = paths
+        isPrivate = false
         file = WorkspaceFile(url: paths.workspace)
-        webKitStores = WebKitStores(paths: paths)
+        let stores = WebKitStores(paths: paths)
+        webKitStore = { WKWebsiteDataStore(forIdentifier: stores.id(for: $0)) }
         extensions = Extensions(paths: paths, blocksAds: workspace.blocksAds)
         favicons = FaviconStore(folder: paths.root.appending(path: "Favicons", directoryHint: .isDirectory))
         downloads = Downloads(file: paths.downloads)
@@ -40,6 +48,19 @@ final class BrowserModel {
         archiver = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.archiveIdleTabs() }
         }
+    }
+
+    /// For a private window opened from `main`, with `store` for its WebKit pages.
+    init(privateFrom main: BrowserModel, store: WKWebsiteDataStore) {
+        workspace = main.workspace.forPrivateWindow()
+        paths = main.paths
+        isPrivate = true
+        openPrivately = main.openPrivately
+        file = nil
+        webKitStore = { _ in store }
+        extensions = main.extensions
+        favicons = FaviconStore(folder: nil)
+        downloads = Downloads(file: nil)
     }
 
     // MARK: Reading
@@ -77,9 +98,9 @@ final class BrowserModel {
     /// The address picks the engine. A popup without one gets its opener's, or the two could not talk.
     private func makePage(url: String?, profileID: Profile.ID, openedBy opener: Page? = nil) -> Page {
         if url.map(workspace.usesWebKit) ?? (opener is WebKitPage) {
-            return WebKitPage(url: url, profileID: profileID, store: webKitStores.id(for: profileID), delegate: self)
+            return WebKitPage(url: url, profileID: profileID, store: webKitStore(profileID), delegate: self)
         }
-        return ChromiumPage(url: url, profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), delegate: self)
+        return ChromiumPage(url: url, profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), isPrivate: isPrivate, delegate: self)
     }
 
     /// Whether a page of the engine it has can go to `url`.
@@ -96,6 +117,13 @@ final class BrowserModel {
         guard let page = pages.removeValue(forKey: id) else { return }
         page.delegate = nil
         page.close()
+    }
+
+    /// Closes every page and stops their downloads, as a private window does when it closes.
+    func end() {
+        ChromiumPage.stopDownloads(in: downloads)
+        DownloadFollower.stopDownloads(in: downloads)
+        pages.keys.forEach(unload)
     }
 
     private func id(of page: Page) -> Tab.ID? { pages.first { $0.value === page }?.key }
@@ -271,7 +299,7 @@ final class BrowserModel {
     // MARK: Saving
 
     private func scheduleSave() {
-        guard pendingSave == nil else { return }
+        guard file != nil, pendingSave == nil else { return }
         pendingSave = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             self?.save()
@@ -281,7 +309,7 @@ final class BrowserModel {
     func save() {
         pendingSave?.cancel()
         pendingSave = nil
-        do { try file.save(workspace) } catch { NSLog("Voussoir: could not save the workspace: %@", "\(error)") }
+        do { try file?.save(workspace) } catch { NSLog("Voussoir: could not save the workspace: %@", "\(error)") }
     }
 }
 
@@ -314,6 +342,10 @@ extension BrowserModel: PageDelegate {
         pages[id] = host
         edit { if !inBackground { $0.select(id) } }
         return host
+    }
+
+    func page(_ page: Page, opensWindow url: String, isPrivate: Bool) {
+        if isPrivate { openPrivately(url) } else { LittleWindowController.show(url, model: self, profileID: page.profileID) }
     }
 
     func page(_ page: Page, handsOff url: String) { if let id = id(of: page) { replacePage(of: id, with: url) } }

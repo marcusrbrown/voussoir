@@ -78,3 +78,17 @@ import Testing
     #expect(workspace.routedSpace(for: "https://example.com") == (byRule ? nil : home))
     #expect(workspace.routedSpace(for: "https://example.org") == space.id)
 }
+
+@Test func aPrivateWindowTakesChoicesButNoTabs() {
+    var workspace = Workspace.fresh()
+    workspace.open("https://example.com")
+    workspace.routes = [LinkRoute(match: .contains("github.com"), spaceID: workspace.activeSpaceID)]
+    workspace.preferences.searchTemplate = "https://kagi.com/search?q=%s"
+    workspace.preferences.linkSpaceID = workspace.activeSpaceID
+    workspace.setUsesWebKit(true, for: "https://example.com")
+    let window = workspace.forPrivateWindow()
+    #expect(window.activeTabs.isEmpty && window.archive.isEmpty && window.routes.isEmpty)
+    #expect(window.preferences.searchName == "Kagi" && window.usesWebKit("https://example.com"))
+    #expect(window.preferences.archiveAfterHours == nil && window.routedSpace(for: "https://github.com") == nil)
+    #expect(window.isValid && workspace.space(window.activeSpaceID) == nil)
+}

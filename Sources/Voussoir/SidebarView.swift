@@ -56,7 +56,7 @@ private struct Toolbar: View {
     var body: some View {
         HStack(spacing: 2) {
             Spacer()
-            ExtensionsButton(model: model)
+            if !model.isPrivate { ExtensionsButton(model: model) }
             IconButton("sidebar.left", help: model.isSidebarVisible ? "Hide Sidebar (⌘S)" : "Keep Sidebar Open (⌘S)") { model.isSidebarVisible.toggle() }
             IconButton("arrow.left", help: "Back (⌘[)") { model.currentPage?.goBack() }
                 .disabled(model.currentPage?.canGoBack != true)
@@ -224,23 +224,27 @@ private struct SpaceTitle: View {
                 Text(space.name).fontWeight(.semibold).lineLimit(1)
             }
             Spacer()
-            Menu {
-                Button("New Folder") { model.addFolder() }
-                Button("Rename Space…") { model.renaming = space.id }
-                Divider()
-                Button("Delete Space", role: .destructive) { model.deleteSpace(space.id) }
-                    .disabled(model.workspace.spaces.count < 2)
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Space options")
+            if !model.isPrivate { options }
         }
         .foregroundStyle(.secondary)
         .padding(.horizontal, 16)
         .frame(height: 30)
+    }
+
+    private var options: some View {
+        Menu {
+            Button("New Folder") { model.addFolder() }
+            Button("Rename Space…") { model.renaming = space.id }
+            Divider()
+            Button("Delete Space", role: .destructive) { model.deleteSpace(space.id) }
+                .disabled(model.workspace.spaces.count < 2)
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Space options")
     }
 }
 
@@ -531,38 +535,42 @@ private struct SpaceSwitcher: View {
             IconButton("arrow.down.circle", help: "Downloads") { isShowingDownloads = true }
                 .popover(isPresented: $isShowingDownloads) { DownloadsList(model: model) }
             Spacer(minLength: 4)
-            ScrollView(.horizontal) {
-                HStack(spacing: 2) {
-                    ForEach(model.workspace.spaces) { space in
-                        let isActive = space.id == model.workspace.activeSpaceID
-                        Button { model.show(space.id) } label: {
-                            SpaceIcon(space: space)
-                                .frame(width: 24, height: 28)
-                                .opacity(isActive ? 1 : 0.45)
-                                .saturation(isActive ? 1 : 0.3)
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .help(space.name)
-                        .accessibilityLabel(space.name)
-                        .accessibilityAddTraits(isActive ? .isSelected : [])
-                        .dropDestination(for: SidebarItem.self) { items, _ in
-                            guard let id = items.first?.id else { return false }
-                            let isPinned = if case .today = model.workspace.section(of: id) { false } else { true }
-                            return model.move(id, to: isPinned ? .pinned(space.id) : .today(space.id))
-                        }
-                    }
-                }
-            }
-            .scrollIndicators(.never)
-            .scrollBounceBehavior(.basedOnSize)
-            .fixedSize(horizontal: model.workspace.spaces.count < 7, vertical: true)
-            Spacer(minLength: 4)
-            IconButton("plus", help: "New Space") { isAdding = true }
-                .popover(isPresented: $isAdding) { NewSpaceForm(model: model) { isAdding = false } }
+            if !model.isPrivate { spaces }
         }
         .padding(.horizontal, 8)
         .frame(height: 40)
+    }
+
+    @ViewBuilder private var spaces: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 2) {
+                ForEach(model.workspace.spaces) { space in
+                    let isActive = space.id == model.workspace.activeSpaceID
+                    Button { model.show(space.id) } label: {
+                        SpaceIcon(space: space)
+                            .frame(width: 24, height: 28)
+                            .opacity(isActive ? 1 : 0.45)
+                            .saturation(isActive ? 1 : 0.3)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .help(space.name)
+                    .accessibilityLabel(space.name)
+                    .accessibilityAddTraits(isActive ? .isSelected : [])
+                    .dropDestination(for: SidebarItem.self) { items, _ in
+                        guard let id = items.first?.id else { return false }
+                        let isPinned = if case .today = model.workspace.section(of: id) { false } else { true }
+                        return model.move(id, to: isPinned ? .pinned(space.id) : .today(space.id))
+                    }
+                }
+            }
+        }
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize)
+        .fixedSize(horizontal: model.workspace.spaces.count < 7, vertical: true)
+        Spacer(minLength: 4)
+        IconButton("plus", help: "New Space") { isAdding = true }
+            .popover(isPresented: $isAdding) { NewSpaceForm(model: model) { isAdding = false } }
     }
 }
 

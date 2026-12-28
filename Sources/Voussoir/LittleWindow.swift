@@ -12,7 +12,9 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
     /// Where ⌘O puts the page, as its button says.
     private let space: Space
 
-    static func show(_ url: String, model: BrowserModel) { _ = LittleWindowController(page: model.pageForLittleWindow(url), model: model) }
+    static func show(_ url: String, model: BrowserModel, profileID: Profile.ID? = nil) {
+        _ = LittleWindowController(page: model.pageForLittleWindow(url, profileID: profileID), model: model)
+    }
 
     private init(page: Page, model: BrowserModel) {
         self.model = model
@@ -97,6 +99,7 @@ extension LittleWindowController: PageDelegate {
 
     func pageDidClose(_ page: Page) { close() }
     var downloads: Downloads { model.downloads }
+    func page(_ page: Page, opensWindow url: String, isPrivate: Bool) { model.page(page, opensWindow: url, isPrivate: isPrivate) }
 }
 
 private struct LittleHeader: View {

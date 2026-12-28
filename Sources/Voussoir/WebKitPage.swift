@@ -28,15 +28,15 @@ final class WebKitPage: NSObject, Page {
     /// The address behind the error page on screen.
     @ObservationIgnored private var failedURL: String?
 
-    /// `store` identifies the profile's cookies and site data. A nil `url` makes a host for a popup.
-    init(url: String?, profileID: String, store: UUID, delegate: PageDelegate? = nil) {
+    /// `store` holds the profile's cookies and site data. A nil `url` makes a host for a popup.
+    init(url: String?, profileID: String, store: WKWebsiteDataStore, delegate: PageDelegate? = nil) {
         self.url = url ?? ""
         self.profileID = profileID
         self.delegate = delegate
         super.init()
         guard let url else { return }
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: store)
+        configuration.websiteDataStore = store
         makeWebView(configuration)
         load(url)
     }
@@ -327,19 +327,28 @@ extension WebKitPage {
 final class DownloadFollower: NSObject, WKDownloadDelegate {
     private static var running: [ObjectIdentifier: DownloadFollower] = [:]
 
+    private let download: WKDownload
     private let page: WebKitPage
     private let list: Downloads?
     private var item: Download?
 
-    private init(page: WebKitPage) {
+    private init(_ download: WKDownload, page: WebKitPage) {
+        self.download = download
         self.page = page
         list = page.delegate?.downloads
     }
 
     static func follow(_ download: WKDownload, of page: WebKitPage) {
-        let follower = DownloadFollower(page: page)
+        let follower = DownloadFollower(download, page: page)
         running[ObjectIdentifier(download)] = follower
         download.delegate = follower
+    }
+
+    /// Stops the downloads of a window that closes.
+    static func stopDownloads(in list: Downloads) {
+        for follower in running.values where follower.list === list {
+            follower.download.cancel { _ in follower.end(follower.download, .failed) }
+        }
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
@@ -357,6 +366,9 @@ final class DownloadFollower: NSObject, WKDownloadDelegate {
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) { end(download, .failed) }
 
     private func end(_ download: WKDownload, _ state: Download.State) {
+        guard Self.running[ObjectIdentifier(download)] != nil else { return }
+        // WebKit leaves what it has under the final name, in a place that was free before.
+        if state == .failed, let item { try? FileManager.default.removeItem(at: item.file) }
         item?.state = state
         report()
         Self.running[ObjectIdentifier(download)] = nil

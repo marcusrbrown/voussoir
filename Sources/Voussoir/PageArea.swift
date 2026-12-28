@@ -10,7 +10,7 @@ final class PageArea: NSView {
     private var split: Split?
     private var dragged: (gap: Int, fractions: [Double])?
     private lazy var empty = {
-        let host = NSHostingView(rootView: EmptyPage { [model] in model.commandBar = .newTab })
+        let host = NSHostingView(rootView: EmptyPage(isPrivate: model.isPrivate) { [model] in model.commandBar = .newTab })
         host.sizingOptions = []
         host.safeAreaRegions = []
         return host
@@ -195,23 +195,30 @@ struct CrashCover: View {
 }
 
 private struct EmptyPage: View {
+    let isPrivate: Bool
     let newTab: () -> Void
 
     var body: some View {
         RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(.background.opacity(0.55))
             .overlay {
-                Button(action: newTab) {
-                    HStack(spacing: 8) {
-                        Text("Search or enter an address")
-                        Text("⌘T").foregroundStyle(.tertiary)
+                VStack(spacing: 4) {
+                    Button(action: newTab) {
+                        HStack(spacing: 8) {
+                            Text("Search or enter an address")
+                            Text("⌘T").foregroundStyle(.tertiary)
+                        }
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .padding(12)
+                        .contentShape(.rect)
                     }
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .padding(12)
-                    .contentShape(.rect)
+                    .buttonStyle(.plain)
+                    if isPrivate {
+                        Text("Voussoir forgets tabs, history and logins when the last private window closes.\nFiles you download stay, and sites and your network can still see your visits.")
+                            .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
                 }
-                .buttonStyle(.plain)
             }
     }
 }

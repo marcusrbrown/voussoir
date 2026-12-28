@@ -449,7 +449,7 @@ enum UICheck {
     }
 
     /// Installs the real uBlock Origin from its GitHub releases, then asks for an address every list blocks.
-    static func runBlocker(model: BrowserModel, origin: String) {
+    static func runBlocker(app: AppDelegate, model: BrowserModel, origin: String) {
         Task {
             var failures = 0
             @MainActor func check(_ name: String, _ passed: Bool, _ detail: Any?) {
@@ -476,6 +476,16 @@ enum UICheck {
                 try? await Task.sleep(for: .milliseconds(500))
             }
             check("an ad server is blocked", after == "blocked", after)
+
+            app.openPrivateWindow("\(origin)/private", inBackground: true)
+            let window = app.privateWindows[0].model
+            _ = await until { window.selectedTab?.title == "Page private" }
+            after = nil
+            for _ in 0..<60 where after != "blocked" {
+                after = try? await window.currentPage?.evaluate(request) as? String
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            check("in private windows too", after == "blocked", after)
 
             model.setBlocksAds(false)
             let off = await until { model.extensions.installed["Default"]?.first { $0.id == UBlockOrigin.extensionID }?.isEnabled == false }
@@ -531,7 +541,7 @@ enum UICheck {
     }
 
     /// AppKit draws the window's own views; each page's picture comes from the engine and goes between them and the overlays.
-    private static func snapshot(_ view: MainView, model: BrowserModel, to file: URL) async {
+    static func snapshot(_ view: MainView, model: BrowserModel, to file: URL) async {
         view.layoutSubtreeIfNeeded()
         var layers = [(view.bounds, drawing(of: view))]
         for tab in model.visibleTabs {

@@ -54,16 +54,20 @@ enum Menus {
         }
     }
 
-    static func install(model: BrowserModel, app: AppDelegate) {
+    static func install(app: AppDelegate) {
+        /// The window the user is in.
+        var model: BrowserModel { app.frontModel! }
+        /// For what a private window has no part in.
+        var main: BrowserModel { app.model! }
         /// The page the user is looking at: a little window's when that is in front.
         func page() -> Page? { LittleWindowController.key?.currentPage ?? model.currentPage }
 
-        let main = NSMenu()
+        let bar = NSMenu()
         func menu(_ title: String, _ items: [NSMenuItem]) {
             let item = NSMenuItem()
             item.submenu = NSMenu(title: title)
             item.submenu!.items = items
-            main.addItem(item)
+            bar.addItem(item)
         }
         func system(_ title: String, _ action: Selector, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -74,9 +78,12 @@ enum Menus {
         menu("Voussoir", [
             system("About Voussoir", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
-            command("Settings…", ",") { SettingsWindow.show(model: model, app: app) },
+            command("Settings…", ",") { SettingsWindow.show(model: main, app: app) },
             .separator(),
-            command("Extensions") { model.open("chrome://extensions") },
+            command("Extensions") {
+                app.showMainWindow()
+                main.open("chrome://extensions")
+            },
             command("Import from Arc…") { app.importFromArc() },
             .separator(),
             system("Hide Voussoir", #selector(NSApplication.hide(_:)), "h"),
@@ -86,21 +93,24 @@ enum Menus {
         ])
         menu("File", [
             command("New Tab", "t") {
-                app.showMainWindow()
+                app.showFrontWindow()
                 model.commandBar = .newTab
             },
+            command("New Private Window", "n", [.command, .shift]) { app.openPrivateWindow() },
             command("Open Address…", "l") {
-                app.showMainWindow()
+                app.showFrontWindow()
                 model.commandBar = model.currentPage == nil ? .newTab : .editAddress
             },
             command("Reopen Closed Tab", "t", [.command, .shift]) { model.reopenLast() },
             .separator(),
             command("Keep Little Window as Tab", "o") { LittleWindowController.key?.adopt() },
             command("Close Tab", "w") {
-                if let key = NSApp.keyWindow, key !== app.mainWindow { return key.performClose(nil) }
+                guard let window = app.frontWindow else { return }
+                if let key = NSApp.keyWindow, key !== window { return key.performClose(nil) }
                 // Not while the window is closed or minimized.
-                guard app.mainWindow?.isVisible == true else { return }
-                if model.commandBar != nil { model.commandBar = nil } else { model.closeSelected() }
+                guard window.isVisible else { return }
+                if model.commandBar != nil { return model.commandBar = nil }
+                if model.isPrivate, model.selectedTab == nil { window.performClose(nil) } else { model.closeSelected() }
             },
             system("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),
             .separator(),
@@ -156,7 +166,7 @@ enum Menus {
             system("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             command("Main Window", "0", [.command, .option]) { app.showMainWindow() },
         ])
-        NSApp.mainMenu = main
-        NSApp.windowsMenu = main.items.last?.submenu
+        NSApp.mainMenu = bar
+        NSApp.windowsMenu = bar.items.last?.submenu
     }
 }
