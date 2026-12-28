@@ -12,6 +12,12 @@ public struct Workspace: Codable, Equatable, Sendable {
     public var blocksAds: Bool
     /// The user's choices of engine: true for WebKit, false for Chromium. Optional, so that older saved workspaces still open.
     public internal(set) var webKitSites: [String: Bool]?
+    /// Optional for the same reason.
+    var savedPreferences: Preferences?
+    public var preferences: Preferences {
+        get { savedPreferences ?? Preferences() }
+        set { savedPreferences = newValue }
+    }
 
     public init(
         profiles: [Profile], spaces: [Space], activeSpaceID: Space.ID, archive: [ArchivedTab] = [], routes: [LinkRoute] = [],

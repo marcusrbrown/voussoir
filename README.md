@@ -10,10 +10,11 @@ A small, open-source, Mac-native browser to replace Arc. A voussoir is one of th
 ## What works
 
 - Spaces, each with its own profile (logins, cookies, extensions), color and icon
-- Favorites, pinned tabs, nested folders, and Today tabs that archive themselves after 12 hours
+- Favorites, pinned tabs, nested folders, and Today tabs that archive themselves
 - A command bar for addresses, searches, open tabs and the archive
 - Split view with resizable panes
 - A little window for links from other apps, and rules that send links to a space
+- Settings for the search engine, archiving and link rules
 - Chrome extensions, Manifest V2 included, with toolbar buttons
 - Ad blocking with uBlock Origin
 - Netflix, Spotify, Disney+ and other protected streaming, in tabs drawn by WebKit
