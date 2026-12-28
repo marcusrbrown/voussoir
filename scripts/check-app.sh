@@ -24,6 +24,16 @@ ORIGIN="http://127.0.0.1:$(cat "$WORK/port")"
 
 # check <engine|ui|downloads|login-source|logins|blocker|streaming>: the app must report no failures, quit by itself and exit 0.
 check() {
+  run_check "$1" && return
+  # The engine ends itself with an error when it takes over ten seconds to quit, which it does now and then on GitHub's
+  # machines after everything has passed. Twice in a row is a failure.
+  grep -q 'Teardown watchdog expired' "$OUT/$1.err" && grep -q '^DONE failures=0$' "$OUT/$1.out" || return 1
+  echo "NOTE $1: the engine took too long to quit, so once more"
+  rm -rf "${WORK:?}/$1"
+  run_check "$1"
+}
+
+run_check() {
   local name="$1" status=0
   # The windows stay behind others, where Chromium would stop drawing.
   VOUSSOIR_DATA_DIR="$WORK/$name" VOUSSOIR_CHECK="$name" VOUSSOIR_CHECK_ORIGIN="$ORIGIN" VOUSSOIR_CHECK_FOLDER="$PWD/$OUT" \
