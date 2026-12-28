@@ -45,7 +45,7 @@ final class PageArea: NSView {
                 addSubview(card)
             }
             card.isHidden = fills && id != selected
-            card.setStyle(rounded: !fills, focused: order.count > 1 && id == selected && !fills)
+            card.setStyle(rounded: !fills && model.isSidebarVisible, focused: order.count > 1 && id == selected && !fills)
         }
         if order.isEmpty { addSubview(empty) } else { empty.removeFromSuperview() }
         needsLayout = true

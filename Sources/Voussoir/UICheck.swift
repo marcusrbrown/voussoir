@@ -84,6 +84,9 @@ enum UICheck {
             press("s")
             check("⌘S hides the sidebar", !model.isSidebarVisible)
             let main = app.mainWindow!.contentView as! MainView
+            check("which gives the pages the whole window", await until {
+                model.visibleTabs.compactMap { model.pages[$0.id]?.view }.reduce(.null) { $0.union($1.convert($1.bounds, to: main)) } == main.bounds
+            })
             @MainActor func point(_ x: CGFloat) -> NSPoint { app.mainWindow!.convertPoint(toScreen: NSPoint(x: x, y: 300)) }
             main.pointer = { point(5) }
             main.peek()
