@@ -62,4 +62,16 @@ enum Engine {
         let none: @convention(block) (AnyObject) -> AnyObject? = { _ in nil }
         method_setImplementation(method, imp_implementationWithBlock(none))
     }
+
+    /// Asks the whole browser, over the DevTools protocol.
+    static func devTools(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
+        let result: String = try await withCheckedThrowingContinuation { continuation in
+            CraEngineRuntime.sendBrowserDevToolsMethod(method, params: json) { result, error in
+                if let result { continuation.resume(returning: result) }
+                else { continuation.resume(throwing: PageError.evaluation(error ?? "no result")) }
+            }
+        }
+        return try JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any] ?? [:]
+    }
 }

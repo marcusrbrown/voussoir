@@ -1,6 +1,7 @@
 import AppKit
 import CraEngine
 import VoussoirCore
+import WebKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let paths: AppPaths
@@ -14,7 +15,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     init(paths: AppPaths, logins: LoginStorage) { (self.paths, self.logins) = (paths, logins) }
 
+    /// The browser window the user was in last. Settings or a page's developer tools can be in front of it.
+    private var front: MainWindowController? { lastPrivate ?? controller }
+    /// Nil once the main window or a little one was in front after it.
+    private weak var lastPrivate: MainWindowController?
+
+    @objc private func windowBecameMain(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if let controller = privateWindows.first(where: { $0.window === window }) { lastPrivate = controller }
+        else if window === mainWindow || window.delegate is LittleWindowController { lastPrivate = nil }
+    }
+
+    var frontWindow: NSWindow? { front?.window }
+    var frontModel: BrowserModel? { front?.model }
     var mainWindow: NSWindow? { controller?.window }
+
+    private(set) var privateWindows: [MainWindowController] = []
+    /// What the open private windows' WebKit pages share.
+    private var privateStore: WKWebsiteDataStore?
+
+    private let privateSession = PrivateSession()
+
+    func openPrivateWindow(_ url: String? = nil, inBackground: Bool = false) {
+        guard privateWindows.isEmpty else { return showPrivateWindow(url, inBackground: inBackground) }
+        Task {
+            if await privateSession.begin() { return showPrivateWindow(url, inBackground: inBackground) }
+            report("A private window can't open", "The last one's sign-ins could not be cleared. They will be once Voussoir has quit.")
+        }
+    }
+
+    private func showPrivateWindow(_ url: String?, inBackground: Bool) {
+        guard let model else { return }
+        let store = privateStore ?? .nonPersistent()
+        privateStore = store
+        let previous = privateWindows.last?.window
+        weak var opened: MainWindowController?
+        let controller = MainWindowController(model: BrowserModel(privateFrom: model, store: store)) { [weak self] in
+            guard let self else { return }
+            privateWindows.removeAll { $0 === opened }
+            if lastPrivate === opened { lastPrivate = nil }
+            guard privateWindows.isEmpty else { return }
+            privateStore = nil
+            privateSession.end()
+        }
+        opened = controller
+        privateWindows.append(controller)
+        if let frame = previous?.frame { controller.window?.setFrameOrigin(NSPoint(x: frame.minX + 24, y: frame.minY - 24)) }
+        if let url { controller.model.open(url) } else { controller.model.commandBar = .newTab }
+        if inBackground { controller.window?.orderBack(nil) } else { controller.window?.makeKeyAndOrderFront(nil) }
+        model.extensions.allowBlockerInPrivate()
+    }
 
     /// The engine is up: load the workspace and show the window. Checks run in the background, behind other apps.
     func start(inBackground: Bool = false) {
@@ -28,9 +78,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ChromiumPage.watchForCrashes()
         let model = BrowserModel(workspace: workspace, paths: paths)
         self.model = model
+        model.openPrivately = { [weak self] in self?.openPrivateWindow($0) }
         controller = MainWindowController(model: model)
-        Menus.install(model: model, app: self)
-        CraEngineRuntime.setStrayPageHandler { [weak model] url, profile in model?.open(url, using: profile ?? Profile.defaultID) }
+        Menus.install(app: self)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowBecameMain), name: NSWindow.didBecomeMainNotification, object: nil)
+        CraEngineRuntime.setStrayPageHandler { [weak self] url, profile in
+            // Only a private page has no profile.
+            if let profile { self?.model?.open(url, using: profile) } else { self?.openPrivateWindow(url) }
+        }
         CraEngineRuntime.setSaveAsDownloadDestinationHandler { _, name, saveAs, done in Downloads.choosePlace(for: name, saveAs: saveAs, done) }
         CraEngineRuntime.setRelaunchHandler { [weak self] urls in
             self?.showMainWindow()
@@ -53,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func showFrontWindow() { frontWindow?.makeKeyAndOrderFront(nil) }
     func showMainWindow() { controller?.window?.makeKeyAndOrderFront(nil) }
 
     func importFromArc() {
@@ -153,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         model?.save()
-        guard model?.downloads.isRunning == true else { return .terminateNow }
+        guard ([model].compactMap { $0 } + privateWindows.map(\.model)).contains(where: \.downloads.isRunning) else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit while a download is running?"
         alert.informativeText = "It will stop."

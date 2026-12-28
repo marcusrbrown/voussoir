@@ -5,7 +5,7 @@ public struct Download: Identifiable, Codable, Equatable, Sendable {
     public enum State: Codable, Equatable, Sendable { case running(fraction: Double?), done, failed }
     /// Unique across profiles and launches, unlike the engines' own numbers.
     public let id: String
-    public let file: URL
+    public var file: URL
     /// Where to get it again. Nil for one that had no web address.
     public let source: String?
     public let profileID: Profile.ID

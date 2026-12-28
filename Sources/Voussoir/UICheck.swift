@@ -326,6 +326,18 @@ enum UICheck {
         let saved = await until { model.downloads.items.filter { $0.state == .done }.count == 2 }
         check("downloads from WebKit finish after their tab closes", saved, model.downloads.items)
         check("and don't replace each other", Set(model.downloads.items.map(\.file.lastPathComponent)) == ["check.html", "check (1).html"], model.downloads.items)
+        model.open("\(site)/slow")
+        _ = await answer(true)
+        if await until({ model.downloads.isRunning }), let place = model.downloads.items.first(where: \.isRunning)?.file {
+            try? Data("mine".utf8).write(to: place)
+            _ = await until(seconds: 10) { !model.downloads.isRunning }
+            let kept = try? String(contentsOf: place, encoding: .utf8), item = model.downloads.items.first { $0.file.lastPathComponent == "slow (1).html" }
+            check("one whose place was taken gets another", kept == "mine" && item?.state == .done, model.downloads.items)
+            if let item { model.downloads.remove(item.id) }
+        } else {
+            check("a slow download starts", false, model.downloads.items)
+        }
+        model.closeSelected()
         model.open("\(origin)/sender")
         _ = await until { model.selectedTab?.title == "Page sender" }
         _ = try? await model.currentPage?.evaluate("void (location.href = '\(site)/file')")
@@ -449,7 +461,7 @@ enum UICheck {
     }
 
     /// Installs the real uBlock Origin from its GitHub releases, then asks for an address every list blocks.
-    static func runBlocker(model: BrowserModel, origin: String) {
+    static func runBlocker(app: AppDelegate, model: BrowserModel, origin: String) {
         Task {
             var failures = 0
             @MainActor func check(_ name: String, _ passed: Bool, _ detail: Any?) {
@@ -476,6 +488,17 @@ enum UICheck {
                 try? await Task.sleep(for: .milliseconds(500))
             }
             check("an ad server is blocked", after == "blocked", after)
+
+            app.openPrivateWindow("\(origin)/private", inBackground: true)
+            guard await until(seconds: 30, { !app.privateWindows.isEmpty }) else { fatalError("no private window opened") }
+            let window = app.privateWindows[0].model
+            _ = await until { window.selectedTab?.title == "Page private" }
+            after = nil
+            for _ in 0..<60 where after != "blocked" {
+                after = try? await window.currentPage?.evaluate(request) as? String
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            check("in private windows too", after == "blocked", after)
 
             model.setBlocksAds(false)
             let off = await until { model.extensions.installed["Default"]?.first { $0.id == UBlockOrigin.extensionID }?.isEnabled == false }
@@ -531,7 +554,7 @@ enum UICheck {
     }
 
     /// AppKit draws the window's own views; each page's picture comes from the engine and goes between them and the overlays.
-    private static func snapshot(_ view: MainView, model: BrowserModel, to file: URL) async {
+    static func snapshot(_ view: MainView, model: BrowserModel, to file: URL) async {
         view.layoutSubtreeIfNeeded()
         var layers = [(view.bounds, drawing(of: view))]
         for tab in model.visibleTabs {

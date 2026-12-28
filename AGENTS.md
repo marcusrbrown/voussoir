@@ -7,12 +7,13 @@
 ## Invariants
 
 - `VoussoirCore` has no AppKit and no engine.
-- A tab's `Page` is a `ChromiumPage` or a `WebKitPage`, and only `BrowserModel` picks which. `ChromiumPage` is the only type that holds an engine browser, `WebKitPage` the only one with a web view. `Engine`, `Extensions` and `AppDelegate` call the engine's runtime; views and `BrowserModel` do not.
+- A tab's `Page` is a `ChromiumPage` or a `WebKitPage`, and only `BrowserModel` picks which. `ChromiumPage` is the only type that holds an engine browser, `WebKitPage` the only one with a web view. `Engine`, `Extensions`, `PrivateSession` and `AppDelegate` call the engine's runtime; views and `BrowserModel` do not.
 - `LoginStorage` changes Chromium's files only before the engine starts. Never read or print a decrypted value outside it.
 - Every change to the workspace goes through `BrowserModel.edit`, which keeps pages and the saved file in step.
 - The vendored `CraEngine.h` stays byte-identical to upstream. It changes only through `scripts/update-engine.sh`.
 - No account, no telemetry.
 - Importers never write to the source browser.
+- A private window's `BrowserModel` has no file, and whatever one of its pages opens stays private.
 - Private browsing data never goes into tests, logs, commits or issues.
 - No code from GPL projects such as Nook, Ora, Helium or Rio: this is MIT.
 

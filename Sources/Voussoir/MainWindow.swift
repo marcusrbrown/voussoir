@@ -3,10 +3,13 @@ import SwiftUI
 import VoussoirCore
 
 final class MainWindowController: NSWindowController, NSWindowDelegate {
-    private let model: BrowserModel
+    let model: BrowserModel
+    /// Once the window has closed. The main window only hides.
+    private let onClose: (() -> Void)?
 
-    init(model: BrowserModel) {
+    init(model: BrowserModel, onClose: (() -> Void)? = nil) {
         self.model = model
+        self.onClose = onClose
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -19,7 +22,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.contentView = MainView(model: model)
         window.delegate = self
         window.center()
-        window.setFrameAutosaveName("Main")
+        if model.isPrivate {
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.isRestorable = false
+        } else {
+            window.setFrameAutosaveName("Main")
+        }
 
         track { [weak self] in
             guard let self, let window = self.window else { return }
@@ -39,6 +47,31 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var enteredForPage = false
 
     required init?(coder: NSCoder) { nil }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard onClose != nil, model.downloads.isRunning else { return true }
+        let alert = NSAlert()
+        guard ChromiumPage.canStopDownloads(in: model.downloads) else {
+            alert.messageText = "This private window can't close yet"
+            alert.informativeText = "Its download can't be stopped while another one is running. Close it when either has finished."
+            alert.runModal()
+            return false
+        }
+        alert.messageText = "Close this private window?"
+        alert.informativeText = "A download is still running and will stop."
+        alert.addButton(withTitle: "Close")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let onClose, let window else { return }
+        // The engine keeps a hidden window attached to ours.
+        window.childWindows?.forEach { window.removeChildWindow($0) }
+        window.contentView = nil
+        model.end()
+        onClose()
+    }
 
     func windowDidExitFullScreen(_ notification: Notification) {
         enteredForPage = false
@@ -100,7 +133,12 @@ final class MainView: NSView {
             needsLayout = true
         }
         track { [weak self] in self?.updateOverlays() }
-        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        scrollMonitor.map(NSEvent.removeMonitor)
+        scrollMonitor = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             self?.swipeSpaces(event) == true ? nil : event
         }
     }

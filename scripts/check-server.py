@@ -7,7 +7,7 @@ import time
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        name = html.escape(self.path.strip("/") or "home")
+        name = html.escape(self.path.split("?")[0].strip("/") or "home")
         if name == "cookies":
             name = html.escape(f"cookies {self.headers.get('Cookie', 'none')}")
         body = f"""<!doctype html><title>Page {name}</title>

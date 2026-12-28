@@ -28,15 +28,15 @@ final class WebKitPage: NSObject, Page {
     /// The address behind the error page on screen.
     @ObservationIgnored private var failedURL: String?
 
-    /// `store` identifies the profile's cookies and site data. A nil `url` makes a host for a popup.
-    init(url: String?, profileID: String, store: UUID, delegate: PageDelegate? = nil) {
+    /// `store` holds the profile's cookies and site data. A nil `url` makes a host for a popup.
+    init(url: String?, profileID: String, store: WKWebsiteDataStore, delegate: PageDelegate? = nil) {
         self.url = url ?? ""
         self.profileID = profileID
         self.delegate = delegate
         super.init()
         guard let url else { return }
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: store)
+        configuration.websiteDataStore = store
         makeWebView(configuration)
         load(url)
     }
@@ -327,19 +327,30 @@ extension WebKitPage {
 final class DownloadFollower: NSObject, WKDownloadDelegate {
     private static var running: [ObjectIdentifier: DownloadFollower] = [:]
 
+    private let download: WKDownload
     private let page: WebKitPage
     private let list: Downloads?
     private var item: Download?
+    /// Where the file is until it is complete, in a folder of its own.
+    private let partial = FileManager.default.temporaryDirectory.appending(path: "voussoir-\(UUID())", directoryHint: .isDirectory).appending(path: "download")
 
-    private init(page: WebKitPage) {
+    private init(_ download: WKDownload, page: WebKitPage) {
+        self.download = download
         self.page = page
         list = page.delegate?.downloads
     }
 
     static func follow(_ download: WKDownload, of page: WebKitPage) {
-        let follower = DownloadFollower(page: page)
+        let follower = DownloadFollower(download, page: page)
         running[ObjectIdentifier(download)] = follower
         download.delegate = follower
+    }
+
+    /// Stops the downloads of a window that closes.
+    static func stopDownloads(in list: Downloads) {
+        for follower in running.values where follower.list === list {
+            follower.download.cancel { _ in follower.end(follower.download, .failed) }
+        }
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
@@ -350,16 +361,30 @@ final class DownloadFollower: NSObject, WKDownloadDelegate {
         item = Download(
             id: UUID().uuidString, file: file, source: response.url?.absoluteString, profileID: page.profileID, state: .running(fraction: nil))
         report()
-        return file
+        try? FileManager.default.createDirectory(at: partial.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return partial
     }
 
     func downloadDidFinish(_ download: WKDownload) { end(download, .done) }
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) { end(download, .failed) }
 
     private func end(_ download: WKDownload, _ state: Download.State) {
-        item?.state = state
+        guard Self.running[ObjectIdentifier(download)] != nil else { return }
+        let isInPlace = state == .done && finish()
+        item?.state = isInPlace ? .done : .failed
+        try? FileManager.default.removeItem(at: partial.deletingLastPathComponent())
         report()
         Self.running[ObjectIdentifier(download)] = nil
+    }
+
+    /// Puts the complete file in its place, or in another one if something is there by now.
+    private func finish() -> Bool {
+        guard let file = item?.file else { return false }
+        if (try? FileManager.default.moveItem(at: partial, to: file)) != nil { return true }
+        let other = Downloads.claim(file.lastPathComponent)
+        Downloads.release(file)
+        item?.file = other
+        return (try? FileManager.default.moveItem(at: partial, to: other)) != nil
     }
 
     private func report() { if let item { list?.update(item) } }

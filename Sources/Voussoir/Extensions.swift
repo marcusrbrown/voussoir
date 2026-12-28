@@ -73,10 +73,35 @@ final class Extensions {
             if let problem { throw Problem(message: problem) }
             blockerProblem = nil
             reload()
+            if id == Profile.defaultID { allowBlockerInPrivate() }
         } catch {
             package = nil
             blockerProblem = (error as? Problem)?.message ?? error.localizedDescription
             NSLog("Voussoir: uBlock Origin was not installed: %@", "\(error)")
+        }
+    }
+
+    /// Lets uBlock Origin work in private windows, which Chrome leaves to a switch on its extensions page. The profile
+    /// remembers it. The extension starts again when it changes, so only then.
+    func allowBlockerInPrivate() {
+        guard blocksAds, installed[Profile.defaultID]?.contains(where: { $0.id == UBlockOrigin.extensionID }) == true else { return }
+        let page = ChromiumPage(url: "chrome://extensions", profile: nil)
+        Task {
+            defer { page.close() }
+            let allow = """
+                (async () => {
+                  const id = '\(UBlockOrigin.extensionID)', ours = chrome.developerPrivate;
+                  if ((await ours.getExtensionInfo(id)).incognitoAccess.isActive) return 'was on';
+                  await ours.updateExtensionConfiguration({ extensionId: id, incognitoAccess: true });
+                  return (await ours.getExtensionInfo(id)).incognitoAccess.isActive ? 'on' : 'off';
+                })()
+                """
+            var result: String?
+            for _ in 0..<50 where result == nil {
+                try? await Task.sleep(for: .milliseconds(100))
+                result = try? await page.evaluate(allow) as? String
+            }
+            if result != "on", result != "was on" { NSLog("Voussoir: uBlock Origin does not run in private windows: %@", result ?? "no answer") }
         }
     }
 
@@ -112,14 +137,14 @@ final class Extensions {
     /// Presses an extension's toolbar button for a page. A popup it opens hangs from `anchor`, its top left on the screen.
     func press(_ extensionID: String, on page: ChromiumPage, anchor: NSPoint) async throws {
         let id = try await page.targetID()
-        let targets = try await Self.call("Target.getTargets", ["filter": [["type": "tab"], ["type": "page"]]])["targetInfos"] as? [[String: Any]] ?? []
+        let targets = try await Engine.devTools("Target.getTargets", ["filter": [["type": "tab"], ["type": "page"]]])["targetInfos"] as? [[String: Any]] ?? []
         // The engine presses the button for the profile's active tab, whichever of its tabs this names.
         guard let profile = targets.first(where: { $0["targetId"] as? String == id })?["browserContextId"] as? String,
               let target = targets.first(where: { $0["type"] as? String == "tab" && $0["browserContextId"] as? String == profile })?["targetId"]
         else { throw Problem(message: "The engine has no tab for this page.") }
         page.focus()
         let known = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
-        _ = try await Self.call("Extensions.triggerAction", ["id": extensionID, "targetId": target])
+        _ = try await Engine.devTools("Extensions.triggerAction", ["id": extensionID, "targetId": target])
         await Self.placePopup(notIn: known, over: page.view.window, at: anchor)
     }
 
@@ -140,17 +165,6 @@ final class Extensions {
             }
             try? await Task.sleep(for: .milliseconds(10))
         }
-    }
-
-    private static func call(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
-        let json = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
-        let result: String = try await withCheckedThrowingContinuation { continuation in
-            CraEngineRuntime.sendBrowserDevToolsMethod(method, params: json) { result, error in
-                if let result { continuation.resume(returning: result) }
-                else { continuation.resume(throwing: PageError.evaluation(error ?? "no result")) }
-            }
-        }
-        return try JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any] ?? [:]
     }
 }
 
