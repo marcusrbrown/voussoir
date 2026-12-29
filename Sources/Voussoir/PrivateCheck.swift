@@ -54,7 +54,7 @@ enum PrivateCheck {
                 """, asUser: true)
             let shifted = await UICheck.until { app.privateWindows.contains { $0.model.selectedTab?.title == "Page shift-only-in-private" } }
             check("a ⇧-clicked link stays private", shifted, app.privateWindows.map(\.model.workspace))
-            second.currentPage?.delegate?.page(second.currentPage!, opensWindow: "\(request.origin)/menu-only-in-private", isPrivate: true)
+            second.currentPage?.delegate?.page(second.currentPage!, opensWindow: "\(request.origin)/menu-only-in-private", .privately)
             check("so does one from a page's menu", await UICheck.until { app.privateWindows.last?.model.selectedTab?.title == "Page menu-only-in-private" }, nil)
 
             second.open("\(request.origin)/file?only-in-private")
@@ -136,7 +136,7 @@ enum PrivateCheck {
             let last = session.context
             check("a new session is never the last one", await session.begin() && session.context != last && last != nil, last)
             print("DONE failures=\(failures)")
-            main.save()
+            main.session.save()
             Engine.quit()
         }
         UICheck.limit()

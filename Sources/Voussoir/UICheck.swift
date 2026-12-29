@@ -87,10 +87,19 @@ enum UICheck {
             type("keys")
             check("and finds", await until { (model.currentPage?.findResult?.count ?? 0) > 0 }, model.currentPage?.findResult)
             @MainActor func pageHasKeys() -> Bool { (app.mainWindow!.firstResponder as? NSView).map { $0.isDescendant(of: model.currentPage!.view) } == true }
+            /// Whether a bar other than `old` is up and has the keyboard.
+            @MainActor func isReplaced(_ old: NSView?) async -> Bool {
+                await until {
+                    guard let new = mainView.overlays.last, new !== old, mainView.overlays.count == 1 else { return false }
+                    return (app.mainWindow!.firstResponder as? NSView)?.isDescendant(of: new) == true
+                }
+            }
+            var shown: NSView? = mainView.overlays.last
             press("t")
-            check("⌘T takes its place", await until { !model.isFinding && mainView.overlays.count == 1 && app.mainWindow!.firstResponder is NSTextView })
+            check("⌘T takes its place", await isReplaced(shown) && !model.isFinding, app.mainWindow!.firstResponder)
+            shown = mainView.overlays.last
             press("f")
-            check("and the other way round", await until { model.commandBar == nil && mainView.overlays.count == 1 && app.mainWindow!.firstResponder is NSTextView })
+            check("and the other way round", await isReplaced(shown) && model.commandBar == nil, app.mainWindow!.firstResponder)
             hit("\u{1b}", 53)
             check("until Esc, which leaves the keys to the page", await until { !model.isFinding && mainView.overlays.isEmpty && pageHasKeys() }, app.mainWindow!.firstResponder)
             model.closeSelected()
@@ -264,9 +273,9 @@ enum UICheck {
 
             check("the little window is gone", littleWindow?.isVisible == false)
 
-            model.save()
+            model.session.save()
             let saved = try? WorkspaceFile(url: app.paths.workspace).load()
-            check("the workspace is saved", saved == .workspace(model.workspace))
+            check("the workspace is saved", saved == .workspace(model.workspace, windows: model.session.windows.map(\.view)))
             print("DONE failures=\(failures)")
             Engine.quit()
         }
@@ -559,14 +568,7 @@ enum UICheck {
         var layers = [(view.bounds, drawing(of: view))]
         for tab in model.visibleTabs {
             guard let page = model.pages[tab.id] else { continue }
-            var picture: CGImage?
-            if let web = (page as? WebKitPage)?.web {
-                picture = try? await web.takeSnapshot(configuration: nil).cgImage(forProposedRect: nil, context: nil, hints: nil)
-            } else if let browser = (page as? ChromiumPage)?.browser, browser.pictureSize != .zero {
-                picture = await withCheckedContinuation { done in
-                    browser.copyPicture(in: NSRect(origin: .zero, size: browser.pictureSize), pixels: .zero) { done.resume(returning: $0?.copy()) }
-                }
-            }
+            let picture = model.draws(tab.id) ? await page.picture() : nil
             if let picture { layers.append((page.view.convert(page.view.bounds, to: view), NSImage(cgImage: picture, size: page.view.bounds.size))) }
         }
         layers += view.crashCovers.map { ($0.convert($0.bounds, to: view), drawing(of: $0)) }

@@ -7,8 +7,12 @@ public struct WorkspaceFile: Sendable {
         var workspace: Workspace
     }
 
+    /// Apart from the rest, so windows that can't be read never cost the tabs.
+    private struct StoredWindows: Codable { var windows: [WindowView] }
+
     public enum Loaded: Equatable, Sendable {
-        case workspace(Workspace)
+        /// The windows are in the order they were used, the last one at the end. None in a file from before there were several.
+        case workspace(Workspace, windows: [WindowView])
         /// No file yet.
         case missing
         /// Unreadable; moved to this URL.
@@ -25,17 +29,25 @@ public struct WorkspaceFile: Sendable {
         let data = try Data(contentsOf: url)
         if let stored = try? JSONDecoder().decode(Stored.self, from: data), stored.version == Self.version,
            stored.workspace.isValid {
-            return .workspace(stored.workspace)
+            return .workspace(stored.workspace, windows: (try? JSONDecoder().decode(StoredWindows.self, from: data))?.windows ?? [])
         }
         let kept = url.deletingPathExtension().appendingPathExtension("damaged-\(Int(now.timeIntervalSince1970)).json")
         try FileManager.default.moveItem(at: url, to: kept)
         return .damaged(kept)
     }
 
-    public func save(_ workspace: Workspace) throws {
+    public func save(_ workspace: Workspace, windows: [WindowView] = []) throws {
+        struct Both: Encodable {
+            let stored: Stored, windows: StoredWindows
+            func encode(to encoder: Encoder) throws {
+                try stored.encode(to: encoder)
+                try windows.encode(to: encoder)
+            }
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(Stored(version: Self.version, workspace: workspace)).write(to: url, options: .atomic)
+        let both = Both(stored: Stored(version: Self.version, workspace: workspace), windows: StoredWindows(windows: windows))
+        try encoder.encode(both).write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 }

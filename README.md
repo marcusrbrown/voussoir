@@ -18,6 +18,7 @@ A small, open-source, Mac-native browser to replace Arc. A voussoir is one of th
 - Chrome extensions, Manifest V2 included, with toolbar buttons
 - Ad blocking with uBlock Origin
 - Netflix, Spotify, Disney+ and other protected streaming, in tabs drawn by WebKit
+- Several windows on the same tabs, which come back after a restart
 - Private windows, with ad blocking, that leave no tabs, history or logins behind
 - Downloads that go straight to the Downloads folder, in a list that is kept between launches
 - Import of Arc's spaces, tabs, folders, splits, favorites, link rules and site icons, and in a signed build its logins, passwords, cards, history and site data

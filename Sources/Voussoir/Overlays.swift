@@ -1,7 +1,7 @@
 import SwiftUI
 import VoussoirCore
 
-/// The command bar, over the whole window. A click outside it or Esc closes it.
+/// The command bar, over the pages. A click beside it, Esc or choosing a tab in the sidebar closes it.
 struct CommandBarOverlay: View {
     let model: BrowserModel
     @State private var text: String
@@ -58,7 +58,7 @@ struct CommandBarOverlay: View {
 
     private func close() {
         model.commandBar = nil
-        model.currentPage?.focus()
+        model.focusPage()
     }
 
     private func run(_ rows: [CommandBar.Suggestion]) {
@@ -210,6 +210,6 @@ struct FindBar: View {
 
     private func close() {
         model.isFinding = false
-        page.focus()
+        model.focusPage()
     }
 }

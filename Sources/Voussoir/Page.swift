@@ -31,6 +31,8 @@ protocol Page: AnyObject, Observable {
     func print()
     func leaveFullscreen()
     func close()
+    /// What the page looks like now.
+    func picture() async -> CGImage?
     /// Steps of a fifth; nil goes back to 100 %.
     func zoom(by steps: Double?)
     func toggleDevTools()
@@ -48,6 +50,8 @@ extension Page {
 
 enum PageError: Error { case evaluation(String) }
 
+enum LinkWindow { case new, little, privately }
+
 /// What a page needs from the window or tab that holds it.
 protocol PageDelegate: AnyObject {
     /// The title or address changed.
@@ -58,7 +62,7 @@ protocol PageDelegate: AnyObject {
     /// which becomes it and keeps the link to its opener, or nil to block it.
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page?
     /// The page's menu opens a link in a window of its own.
-    func page(_ page: Page, opensWindow url: String, isPrivate: Bool)
+    func page(_ page: Page, opensWindow url: String, _ kind: LinkWindow)
     /// Whether a page of this engine is right for an address.
     func page(_ page: Page, fits url: String) -> Bool
     /// The page stopped before an address that doesn't fit it. A page of the other engine takes its place.

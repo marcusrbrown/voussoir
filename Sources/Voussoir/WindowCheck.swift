@@ -1,0 +1,261 @@
+#if DEBUG
+import AppKit
+import VoussoirCore
+
+/// Several windows on the same tabs, and the same ones after a restart. scripts/check-app.sh runs it with
+/// VOUSSOIR_CHECK=windows, then windows-again on what that left. The windows stay behind others, which rules out full screen; that has a check of its own.
+enum WindowCheck {
+    // Every frame here fits a display of 1024 x 768, as GitHub's machines have.
+
+    private static func file(_ request: CheckRequest) -> URL { request.folder.appending(path: "windows.json") }
+
+    static func run(_ request: CheckRequest, app: AppDelegate) {
+        Task {
+            var failures = 0
+            @MainActor func check(_ name: String, _ passed: Bool, _ detail: Any?) {
+                if !passed { failures += 1 }
+                print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "nil")")")
+            }
+            // Checks run behind other apps, so say what AppKit would.
+            @MainActor func use(_ controller: MainWindowController) { NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: controller.window) }
+            @MainActor func picture(_ controller: MainWindowController, _ name: String) async {
+                try? await Task.sleep(for: .milliseconds(500))
+                await UICheck.snapshot(controller.window!.contentView as! MainView, model: controller.model, to: request.folder.appending(path: "\(name).png"))
+            }
+
+            let first = app.windows[0], one = first.model
+            first.window!.setFrame(NSRect(x: 60, y: 120, width: 800, height: 520), display: false)
+            one.open("\(request.origin)/shared")
+            _ = await UICheck.until { one.selectedTab?.title == "Page shared" }
+            let shared = one.selectedTab!.id
+            _ = try? await one.currentPage?.evaluate("window.kept = 'yes'")
+
+            app.openNewWindow(inBackground: true)
+            let second = app.windows[1], two = second.model
+            check("a new window is as large as the one in front", second.window!.frame.size == first.window!.frame.size && second.window!.frame.origin != first.window!.frame.origin, second.window!.frame)
+            check("shows the same space with nothing open", two.workspace.activeSpaceID == one.workspace.activeSpaceID && two.selectedTab == nil && two.commandBar == .newTab, two.workspace)
+            check("and has the same tabs", two.workspace.withNothingSelected() == one.workspace.withNothingSelected(), nil)
+
+            let view = second.window!.contentView as! MainView
+            @MainActor func sidebarTakesClicks() -> Bool {
+                view.layoutSubtreeIfNeeded()
+                guard two.commandBar != nil, let bar = view.overlays.last,
+                      let row = view.hitTest(view.convert(NSPoint(x: 100, y: 300), to: view.superview)) else { return false }
+                return row !== view && !row.isDescendant(of: bar)
+            }
+            check("its sidebar can be used beside the command bar", await UICheck.until { two.isSidebarVisible && sidebarTakesClicks() }, view.overlays)
+            view.pointer = { second.window!.convertPoint(toScreen: NSPoint(x: 600, y: 300)) }
+            two.isSidebarVisible = false
+            check("a hidden one stays out while there is no tab", await UICheck.until { two.isSidebarPeeking && view.overlays.count == 3 } && sidebarTakesClicks(), view.overlays)
+            try? await Task.sleep(for: .milliseconds(800))
+            check("wherever the pointer is", two.isSidebarPeeking, nil)
+            await picture(second, "15-window-hidden-sidebar")
+            view.pointer = { second.window!.convertPoint(toScreen: NSPoint(x: 100, y: 300)) }
+            two.select(shared)
+            check("choosing a tab there closes the bar", two.commandBar == nil && two.selectedTab?.id == shared, two.commandBar)
+            try? await Task.sleep(for: .milliseconds(800))
+            check("and leaves the sidebar under the pointer", two.isSidebarPeeking, nil)
+            view.pointer = { second.window!.convertPoint(toScreen: NSPoint(x: 600, y: 300)) }
+            check("until that goes", await UICheck.until { !two.isSidebarPeeking && view.overlays.isEmpty }, view.overlays)
+            app.openNewWindow(inBackground: true)
+            check("the next window has a hidden one too", !app.windows[2].model.isSidebarVisible && app.windows[2].model.isSidebarPeeking, nil)
+            app.windows[2].window!.close()
+            two.isSidebarVisible = true
+            use(first)
+            use(second)
+
+            two.submit(.address("\(request.origin)/mine"))
+            check("a tab opens in its own window", await UICheck.until { two.selectedTab?.title == "Page mine" && two.currentPage?.view.window === second.window }, two.selectedTab)
+            check("and is in the other's sidebar", one.selectedTab?.id == shared && one.workspace.tab(two.selectedTab!.id)?.title == "Page mine", one.workspace)
+            let mine = two.selectedTab!.id
+            two.show(two.workspace.spaces[1].id)
+            check("each window has its own space", one.workspace.activeSpace.name == "Work" && two.workspace.activeSpace.name == "Home", nil)
+
+            two.select(shared)
+            check("a tab goes to the window that asks for it", await UICheck.until { two.currentPage?.view.window === second.window }, two.currentPage?.view.window)
+            let kept = try? await two.currentPage?.evaluate("window.kept") as? String
+            check("as it was", kept == "yes" && one.selectedTab?.id == shared, kept)
+            check("a picture stands in for it", await UICheck.until { (first.window!.contentView as! MainView).standIns.map { $0.picture != nil } == [true] }, nil)
+            await picture(first, "13-window-stand-in")
+            await picture(second, "14-window")
+            use(first)
+            check("and back when that one is used again", await UICheck.until { one.currentPage?.view.window === first.window }, one.currentPage?.view.window)
+            check("and the picture is gone", (first.window!.contentView as! MainView).standIns.isEmpty, nil)
+            check("menus act on that window", app.frontModel === one, nil)
+
+            one.close(shared)
+            check("a tab closed in one window makes way in the other", await UICheck.until { two.selectedTab != nil && two.selectedTab?.id != shared && one.selectedTab?.id == two.selectedTab?.id }, two.selectedTab)
+            two.select(mine)
+            use(second)
+            _ = try? await two.currentPage?.evaluate("window.open('/popup') === null", asUser: true)
+            check("a popup opens in its page's window", await UICheck.until { two.selectedTab?.title == "Page popup" && one.selectedTab?.title != "Page popup" }, one.selectedTab)
+
+            let selected = [one.selectedTab?.id, two.selectedTab?.id]
+            let behind = two.page(two.currentPage!, popupFor: "\(request.origin)/behind", inBackground: true)
+            let popup = two.pages.first { $0.value === behind }?.key
+            check("one behind it is in both sidebars", popup != nil && one.workspace.tab(popup!) != nil && two.workspace.tab(popup!) != nil, popup)
+            check("and changes neither's tab", [one.selectedTab?.id, two.selectedTab?.id] == selected, selected)
+            if let popup { two.close(popup) }
+
+            one.open("\(request.origin)/edited")
+            _ = await UICheck.until { one.selectedTab?.title == "Page edited" }
+            one.commandBar = .editAddress
+            two.close(one.selectedTab!.id)
+            check("an address is not edited once its tab is closed in another window", one.commandBar == nil && one.selectedTab != nil, one.commandBar)
+            one.commandBar = .editAddress
+            one.show(one.workspace.spaces[1].id)
+            check("nor in another space", one.commandBar == nil, one.commandBar)
+            one.commandBar = .newTab
+            one.show(one.workspace.spaces[0].id)
+            check("but a new tab can still go there", one.commandBar == .newTab, one.commandBar)
+            one.commandBar = nil
+            use(second)
+
+            two.page(two.currentPage!, opensWindow: "\(request.origin)/linked", .new)
+            check("a page's menu opens a link in a new window", await UICheck.until { app.windows.count == 3 && app.windows[2].model.selectedTab?.title == "Page linked" }, app.windows.count)
+            weak let closing = app.windows[2].model
+            app.windows[2].window!.close()
+            check("closing a window forgets it", await UICheck.until { app.windows.count == 2 && closing == nil }, closing)
+            check("but not its tabs", one.workspace.activeTabs.contains { $0.title == "Page linked" } && one.pages.values.contains { $0.title == "Page linked" }, nil)
+
+            // Selected in the first window, in a space it does not show now, and not looked at for a year.
+            one.select(mine)
+            one.updateTab(mine) { $0.lastActiveAt = .distantPast }
+            one.show(one.workspace.spaces[1].id)
+            two.show(two.workspace.spaces[1].id)
+            use(second)
+            two.archiveIdleTabs()
+            check("a tab stays while any window has it selected", one.workspace.space(one.workspace.spaces[0].id)?.selectedTabID == mine, one.workspace)
+
+            for window in [one, two] { window.show(window.workspace.spaces[0].id) }
+
+            two.isFullScreen = true
+            app.openNewWindow(inBackground: true)
+            check("one opened from a full screen window is full screen too", app.windows[2].model.isFullScreen, nil)
+            app.windows[2].window!.close()
+            first.window!.close()
+            second.window!.close()
+            check("the last window only hides", app.windows.count == 1 && app.windows[0] === second && second.window!.contentView != nil, app.windows.count)
+            app.openNewWindow(inBackground: true)
+            check("and is the one a new window shows", app.windows.count == 1 && second.window!.isVisible, app.windows.count)
+
+            // What a restart has to bring back.
+            app.openNewWindow(inBackground: true)
+            let other = app.windows[1]
+            other.window!.setFrame(NSRect(x: 60, y: 120, width: 800, height: 520), display: false)
+            other.model.submit(.address("\(request.origin)/other"))
+            _ = await UICheck.until { other.model.selectedTab?.title == "Page other" }
+            second.window!.setFrame(NSRect(x: 200, y: 160, width: 760, height: 500), display: false)
+            two.select(mine)
+            two.isSidebarVisible = false
+            use(other)
+            use(second)
+            let views = two.session.windows.map(\.view)
+            check("the one used last is saved last", views.count == 2 && views[1].frame == second.window!.frame && !views[1].isSidebarVisible, views)
+            try? JSONEncoder().encode(views).write(to: file(request))
+            print("DONE failures=\(failures)")
+            // As ⌘Q does.
+            NSApp.terminate(nil)
+        }
+        UICheck.limit()
+    }
+
+    /// Goes full screen for real, so it has the screen for some seconds. scripts/check-app.sh runs it only with --full-screen.
+    static func runFullScreen(_ request: CheckRequest, app: AppDelegate) {
+        Task {
+            var failures = 0
+            @MainActor func check(_ name: String, _ passed: Bool, _ detail: Any?) {
+                if !passed { failures += 1 }
+                print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "nil")")")
+            }
+            @MainActor func fullScreen() -> [Bool] { (app.windows + app.privateWindows).map { $0.window!.styleMask.contains(.fullScreen) } }
+            /// Whether just these windows end up full screen, and stay so once macOS has finished moving them.
+            @MainActor func settle(_ expected: [Bool]) async -> Bool {
+                guard await UICheck.until(seconds: 10, { fullScreen() == expected }) else { return false }
+                try? await Task.sleep(for: .seconds(1.5))
+                return fullScreen() == expected
+            }
+            let first = app.windows[0], frame = NSRect(x: 80, y: 120, width: 800, height: 520)
+            first.window!.setFrame(frame, display: true)
+            first.model.isSidebarVisible = false
+            await first.enterFullScreen()
+            check("a window goes full screen", await settle([true]) && first.model.isFullScreen, fullScreen())
+
+            app.openNewWindow()
+            check("so is a new one from it", await settle([true, true]) && app.windows[1].model.isFullScreen, fullScreen())
+            let second = app.windows[1], view = second.window!.contentView as! MainView
+            check("with the hidden sidebar out and the command bar", !second.model.isSidebarVisible && second.model.isSidebarPeeking && second.model.commandBar == .newTab && view.overlays.count == 3, view.overlays)
+            app.openPrivateWindow()
+            _ = await UICheck.until { !app.privateWindows.isEmpty }
+            check("and a private one", await settle([true, true, true]), fullScreen())
+            app.privateWindows[0].window!.close()
+            _ = await settle([true, true])
+
+            app.openNewWindow()
+            check("and the next one", await settle([true, true, true]), fullScreen())
+            let third = app.windows[2]
+            third.window!.toggleFullScreen(nil)
+            check("one leaves full screen by itself", await settle([true, true, false]) && !third.model.isFullScreen, fullScreen())
+            check("and has the size of the first", third.window!.frame.size == frame.size, third.window!.frame)
+            app.openNewWindow()
+            check("one from a window that is not full screen isn't either", await settle([true, true, false, false]), fullScreen())
+            app.windows[3].window!.close()
+            first.window!.makeKeyAndOrderFront(nil)
+            check("a click goes back to another", await UICheck.until(seconds: 10) { app.frontModel === first.model }, nil)
+            try? JSONEncoder().encode(first.model.session.windows.map(\.view)).write(to: file(request))
+            print("DONE failures=\(failures)")
+            // As ⌘Q does.
+            NSApp.terminate(nil)
+        }
+        UICheck.limit()
+    }
+
+    static func runFullScreenAgain(_ request: CheckRequest, app: AppDelegate) {
+        Task {
+            let views = (try? JSONDecoder().decode([WindowView].self, from: Data(contentsOf: file(request)))) ?? []
+            var now: [WindowView] { app.windows.map(\.model.view) }
+            var fullScreen: [Bool] { app.windows.map { $0.window!.styleMask.contains(.fullScreen) } }
+            var failures = 0
+            func check(_ name: String, _ passed: Bool, _ detail: Any?) {
+                if !passed { failures += 1 }
+                print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "nil")")")
+            }
+            _ = await UICheck.until(seconds: 20) { now == views }
+            try? await Task.sleep(for: .seconds(1.5))
+            check("a restart brings back what was open", views.count == 3 && now == views, [now, views])
+            check("full screen where it was", fullScreen == views.map(\.isFullScreen) && fullScreen.count { $0 } == 2, fullScreen)
+            check("with the one used last in front", app.windows.last?.window?.isKeyWindow == true && app.frontModel === app.windows.last?.model, app.windows.map { $0.window!.isKeyWindow })
+            // The next restart has one in front that is not full screen.
+            if let other = app.windows.first(where: { !$0.model.isFullScreen }) {
+                other.window!.makeKeyAndOrderFront(nil)
+                check("one that is not full screen comes to the front", await UICheck.until(seconds: 10) { app.frontModel === other.model }, nil)
+                try? await Task.sleep(for: .seconds(1.5))
+                try? JSONEncoder().encode(other.model.session.windows.map(\.view)).write(to: file(request))
+            }
+            print("DONE failures=\(failures)")
+            NSApp.terminate(nil)
+        }
+        UICheck.limit()
+    }
+
+    static func runAgain(_ request: CheckRequest, app: AppDelegate) {
+        Task {
+            let views = (try? JSONDecoder().decode([WindowView].self, from: Data(contentsOf: file(request)))) ?? []
+            let now = app.windows.map(\.model.view)
+            var failures = 0
+            func check(_ name: String, _ passed: Bool, _ detail: Any?) {
+                if !passed { failures += 1 }
+                print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "nil")")")
+            }
+            check("a restart brings the windows back", views.count == 2 && now.count == 2, now)
+            check("each where it was", now.map(\.frame) == views.map(\.frame) && app.windows.map { $0.window!.frame } == views.map(\.frame), now)
+            check("with its space, tab, sidebar and full screen", now == views, [now, views])
+            let loaded = await UICheck.until { app.windows.allSatisfy { $0.model.currentPage?.title.hasPrefix("Page") == true } }
+            check("and its page", loaded, app.windows.map(\.model.selectedTab))
+            print("DONE failures=\(failures)")
+            Engine.quit()
+        }
+        UICheck.limit()
+    }
+}
+#endif

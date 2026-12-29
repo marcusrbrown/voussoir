@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs build/Voussoir.app (a debug build) on a throwaway profile and local pages: what the engine can do, the window's
 # main flows, and moving logins between profiles. Pictures of the window go to build/check. With --network it also installs the real uBlock Origin
-# and plays a protected stream.
+# and plays a protected stream. With --full-screen it takes over the screen for some seconds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,30 +13,34 @@ python3 scripts/check-server.py > "$WORK/port" &
 SERVER=$!
 APP=
 cleanup() {
+  local status=$?
   [ -z "$APP" ] || kill "$APP" 2>/dev/null || true
   kill "$SERVER" 2>/dev/null || true
   wait "$SERVER" 2>/dev/null || true
   rm -rf "$WORK"
+  exit "$status"
 }
 trap cleanup EXIT
 until [ -s "$WORK/port" ]; do sleep 0.1; done
 ORIGIN="http://127.0.0.1:$(cat "$WORK/port")"
 
-# check <engine|ui|downloads|private|login-source|logins|blocker|streaming>: the app must report no failures, quit by itself and exit 0.
+# check <engine|ui|downloads|private|windows|windows-again|full-screen|full-screen-again|login-source|logins|blocker|streaming> [data]: the app must report no failures, quit by itself and exit 0. `data` names the profile, for one that an earlier check left.
 check() {
-  run_check "$1" && return
+  run_check "$@" && return
   # The engine ends itself with an error when it takes over ten seconds to quit, which it does now and then on GitHub's
   # machines after everything has passed. Twice in a row is a failure.
   grep -q 'Teardown watchdog expired' "$OUT/$1.err" && grep -q '^DONE failures=0$' "$OUT/$1.out" || return 1
   echo "NOTE $1: the engine took too long to quit, so once more"
-  rm -rf "${WORK:?}/$1" "$OUT"/*downloads
-  run_check "$1"
+  # One that goes on from another's data needs it again.
+  [ $# -gt 1 ] || rm -rf "${WORK:?}/$1"
+  rm -rf "$OUT"/*downloads
+  run_check "$@"
 }
 
 run_check() {
-  local name="$1" status=0
+  local name="$1" data="${2:-$1}" status=0
   # The windows stay behind others, where Chromium would stop drawing.
-  VOUSSOIR_DATA_DIR="$WORK/$name" VOUSSOIR_CHECK="$name" VOUSSOIR_CHECK_ORIGIN="$ORIGIN" VOUSSOIR_CHECK_FOLDER="$PWD/$OUT" \
+  VOUSSOIR_DATA_DIR="$WORK/$data" VOUSSOIR_CHECK="$name" VOUSSOIR_CHECK_ORIGIN="$ORIGIN" VOUSSOIR_CHECK_FOLDER="$PWD/$OUT" \
     VOUSSOIR_CHECK_SOURCE="$WORK/login-source" \
     build/Voussoir.app/Contents/MacOS/Voussoir \
     --disable-backgrounding-occluded-windows --disable-renderer-backgrounding > "$OUT/$name.out" 2> "$OUT/$name.err" &
@@ -59,6 +63,8 @@ run_check() {
 check engine
 check ui
 check downloads
+check windows
+check windows-again windows
 check private
 # The first search shows that the second would find something.
 grep -rqa news "$WORK/private" || { echo "FAIL found no trace of the main window's pages" >&2; exit 1; }
@@ -77,4 +83,9 @@ if VOUSSOIR_DATA_DIR="$WORK/broken" VOUSSOIR_CHECK=engine VOUSSOIR_CHECK_ORIGIN=
   exit 1
 fi
 echo "PASS stops when it can't prepare the logins"
-if [ "${1:-}" = --network ]; then check blocker; check streaming; fi
+for option; do
+  case "$option" in
+    --network) check blocker; check streaming ;;
+    --full-screen) check full-screen; check full-screen-again full-screen; check full-screen-again full-screen ;;
+  esac
+done

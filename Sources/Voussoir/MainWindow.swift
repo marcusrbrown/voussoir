@@ -4,12 +4,11 @@ import VoussoirCore
 
 final class MainWindowController: NSWindowController, NSWindowDelegate {
     let model: BrowserModel
-    /// Once the window has closed. The main window only hides.
-    private let onClose: (() -> Void)?
+    private unowned let app: AppDelegate
 
-    init(model: BrowserModel, onClose: (() -> Void)? = nil) {
+    init(model: BrowserModel, app: AppDelegate) {
         self.model = model
-        self.onClose = onClose
+        self.app = app
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -18,38 +17,45 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 640, height: 420)
         window.collectionBehavior = [.fullScreenPrimary]
+        // macOS would make tabs of full screen windows, beside our own.
+        window.tabbingMode = .disallowed
+        // The app brings its windows back itself.
+        window.isRestorable = false
         super.init(window: window)
         window.contentView = MainView(model: model)
-        window.delegate = self
         window.center()
-        if model.isPrivate {
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.isRestorable = false
-        } else {
-            window.setFrameAutosaveName("Main")
+        if let frame = model.frame {
+            window.setFrame(frame.reachable(on: NSScreen.screens.map(\.visibleFrame)), display: false)
+        } else if !model.isPrivate {
+            // From when there was one window.
+            window.setFrameUsingName("Main")
         }
+        if model.isPrivate { window.appearance = NSAppearance(named: .darkAqua) }
+        model.frame = window.frame
+        window.delegate = self
 
         track { [weak self] in
             guard let self, let window = self.window else { return }
+            // Not the one given to init, which this would keep after the window has closed.
+            let model = self.model
             window.title = model.selectedTab?.displayName ?? model.workspace.activeSpace.name
-            let isFullscreen = model.currentPage?.isFullscreen == true
+            let isFullscreen = model.isPageFullscreen
             for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 window.standardWindowButton(button)?.isHidden = !(model.isSidebarVisible || model.isSidebarPeeking) || isFullscreen
             }
-            if isFullscreen != window.styleMask.contains(.fullScreen), isFullscreen || enteredForPage {
+            if isFullscreen != isInFullScreen, isFullscreen || enteredForPage {
                 enteredForPage = isFullscreen
                 window.toggleFullScreen(nil)
             }
         }
     }
 
-    /// The window went full screen because a page did, so it leaves with the page.
-    private var enteredForPage = false
-
     required init?(coder: NSCoder) { nil }
 
+    // MARK: Closing
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard onClose != nil, model.downloads.isRunning else { return true }
+        guard model.isPrivate, model.downloads.isRunning else { return true }
         let alert = NSAlert()
         guard ChromiumPage.canStopDownloads(in: model.downloads) else {
             alert.messageText = "This private window can't close yet"
@@ -65,17 +71,57 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        guard let onClose, let window else { return }
+        // The last normal window only hides, and is there again with a click in the Dock.
+        guard let window, model.isPrivate || model.session.windows.count > 1 else { return }
+        // Its tab stays, and must not take the next window that shows it to full screen.
+        if model.isPageFullscreen { model.currentPage?.leaveFullscreen() }
         // The engine keeps a hidden window attached to ours.
         window.childWindows?.forEach { window.removeChildWindow($0) }
         window.contentView = nil
-        model.end()
-        onClose()
+        if model.isPrivate { model.session.end() } else { model.session.remove(model) }
+        app.windowEnded(self)
     }
 
+    // MARK: Place
+
+    private enum FullScreen { case out, entering, entered }
+    /// `entered` until it is all the way out, as the frame is not one to come back to before.
+    private var fullScreen = FullScreen.out
+    private var isInFullScreen: Bool { fullScreen != .out }
+    /// The window went full screen because a page did, so it leaves with the page.
+    private var enteredForPage = false
+
+    func windowDidMove(_ notification: Notification) { noteFrame() }
+    func windowDidResize(_ notification: Notification) { noteFrame() }
+    private func noteFrame() { if let window, !isInFullScreen { model.frame = window.frame } }
+
+    /// Goes full screen as the user left it, and returns once it is.
+    func enterFullScreen() async {
+        for _ in 0..<4 {
+            // macOS does it for a window that opens in front of a full screen one, and a toggle would undo that.
+            if fullScreen == .out { window?.toggleFullScreen(nil) }
+            for _ in 0..<30 where fullScreen != .entered { try? await Task.sleep(for: .milliseconds(50)) }
+            // It is still moving things for a moment, and calling any window forward then can take this one out again.
+            try? await Task.sleep(for: .milliseconds(500))
+            if fullScreen == .entered { return }
+        }
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) { fullScreen = .entering }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        fullScreen = .entered
+        model.isFullScreen = !enteredForPage
+    }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { (fullScreen, model.isFullScreen) = (.out, false) }
+
     func windowDidExitFullScreen(_ notification: Notification) {
-        enteredForPage = false
-        if model.currentPage?.isFullscreen == true { model.currentPage?.leaveFullscreen() }
+        // macOS leaves a window that opened in full screen as large as the screen.
+        if let frame = model.frame { window?.setFrame(frame.reachable(on: NSScreen.screens.map(\.visibleFrame)), display: true) }
+        (fullScreen, enteredForPage, model.isFullScreen) = (.out, false, false)
+        noteFrame()
+        if model.isPageFullscreen { model.currentPage?.leaveFullscreen() }
     }
 }
 
@@ -121,18 +167,24 @@ final class MainView: NSView {
 
         track { [weak self] in
             guard let self else { return }
+            let model = self.model
             // A light wash, so the system's label colours stay readable on any theme.
             let color = model.workspace.activeSpace.color.map { NSColor(srgbRed: $0.red, green: $0.green, blue: $0.blue, alpha: 0.22) }
             tint.layer?.backgroundColor = color?.cgColor
             backing.tint = color
             let wasHidden = sidebar.isHidden
-            sidebar.isHidden = !(model.isSidebarVisible || model.isSidebarPeeking) || model.currentPage?.isFullscreen == true
+            sidebar.isHidden = !(model.isSidebarVisible || model.isSidebarPeeking) || model.isPageFullscreen
             resizer.isHidden = sidebar.isHidden
             backing.isHidden = sidebar.isHidden || model.isSidebarVisible
             if wasHidden, !backing.isHidden { slideIn() }
             needsLayout = true
         }
         track { [weak self] in self?.updateOverlays() }
+        track { [weak self] in
+            guard let self else { return }
+            let model = self.model
+            if model.holdsSidebar || model.isSidebarPeeking { peek() }
+        }
     }
 
     override func viewDidMoveToWindow() {
@@ -168,18 +220,24 @@ final class MainView: NSView {
         if event.trackingArea === edge { peek() } else { super.mouseEntered(with: event) }
     }
 
-    /// Shows the hidden sidebar over the page until the pointer has left it.
+    /// Waits to put the sidebar away.
+    private var retreat: Task<Void, Never>?
+
+    /// Shows the hidden sidebar over the page until a tab is selected and the pointer has left it.
     func peek() {
-        guard !model.isSidebarVisible, !model.isSidebarPeeking, model.currentPage?.isFullscreen != true else { return }
-        model.isSidebarPeeking = true
-        Task { [weak self] in
+        guard !model.isSidebarVisible, !model.isPageFullscreen else { return model.isSidebarPeeking = false }
+        if !model.isSidebarPeeking { model.isSidebarPeeking = true }
+        guard retreat == nil, !model.holdsSidebar else { return }
+        retreat = Task { [weak self] in
             // Asked again and again, because its menus and popovers take the pointer out of it.
             var away = 0
-            while let self, !model.isSidebarVisible, away < 3 {
+            while let self, !model.isSidebarVisible, !model.holdsSidebar, away < 3 {
                 try? await Task.sleep(for: .milliseconds(100))
                 away = isSidebarInUse ? 0 : away + 1
             }
-            self?.model.isSidebarPeeking = false
+            guard let self else { return }
+            retreat = nil
+            if !model.holdsSidebar { model.isSidebarPeeking = false }
         }
     }
 
@@ -216,11 +274,13 @@ final class MainView: NSView {
             findBar = page.map { add(FindBar(model: model, page: $0), fills: false) }
         }
         // The keys were with a bar that is gone. Not when the user is in another window.
-        if let window, window.firstResponder === window, NSApp.keyWindow == nil || window.isKeyWindow { model.currentPage?.focus() }
+        if let window, window.firstResponder === window, NSApp.keyWindow == nil || window.isKeyWindow { model.focusPage() }
         needsLayout = true
     }
 
     var crashCovers: [NSView] { pages.subviews.flatMap(\.subviews).filter { $0 is NSHostingView<CrashCover> } }
+
+    var standIns: [CardView] { pages.standIns }
 
     /// What covers the pages, back to front.
     var overlays: [NSView] { (backing.isHidden ? [] : [backing, sidebar]) + [findBar, overlay].compactMap { $0 } }
@@ -238,10 +298,12 @@ final class MainView: NSView {
     override func layout() {
         super.layout()
         tint.frame = bounds
-        overlay?.frame = bounds
-        let isFullscreen = model.currentPage?.isFullscreen == true
+        let isFullscreen = model.isPageFullscreen
         // Cards beside the sidebar; without it the page has the whole window.
         let left = model.isSidebarVisible ? width : 0, gap = model.isSidebarVisible ? PageArea.gap : 0
+        // A tab in the sidebar can be chosen instead.
+        let beside = model.holdsSidebar ? width : left
+        overlay?.frame = NSRect(x: beside, y: 0, width: max(bounds.width - beside, 0), height: bounds.height)
         sidebar.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
         backing.frame = sidebar.frame
         resizer.frame = NSRect(x: width - 4, y: 0, width: 6, height: bounds.height)

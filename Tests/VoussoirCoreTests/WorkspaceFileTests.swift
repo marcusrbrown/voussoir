@@ -16,7 +16,7 @@ private func withFolder(_ body: (URL) throws -> Void) throws {
         var workspace = Workspace.fresh()
         workspace.open("https://example.com", now: Date(timeIntervalSinceReferenceDate: 8e8))
         try file.save(workspace)
-        #expect(try file.load() == .workspace(workspace))
+        #expect(try file.load() == .workspace(workspace, windows: []))
         let mode = try FileManager.default.attributesOfItem(atPath: file.url.path)[.posixPermissions] as? Int
         #expect(mode == 0o600)
     }

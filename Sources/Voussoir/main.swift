@@ -50,12 +50,17 @@ let ran = Engine.run(paths: paths, useKeychain: logins.usesKeychain, extensions:
     switch request?.kind {
     case .engine: return EngineCheck.start(origin: request!.origin, paths: paths)
     case .loginSource, .logins: return LoginCheck.start(request!, paths: paths, logins: logins)
-    case .ui, .downloads, .privateWindow, .blocker, .streaming:
-        try! UICheck.prepare(paths, origin: request!.origin)
+    case .ui, .downloads, .privateWindow, .windows, .windowsAgain, .fullScreen, .fullScreenAgain, .blocker, .streaming:
+        if ![.windowsAgain, .fullScreenAgain].contains(request?.kind) { try! UICheck.prepare(paths, origin: request!.origin) }
         // WebKit keeps these outside the throwaway folder, and in use until the app is gone. The script removes them.
         for profile in ["Default", "Profile 1"] { print("STORE \(WebKitStores(paths: paths).id(for: profile))") }
-        delegate.start(inBackground: true)
+        // Only a window in front can go full screen.
+        delegate.start(inBackground: ![.fullScreen, .fullScreenAgain].contains(request?.kind))
+        if request?.kind == .fullScreen { return WindowCheck.runFullScreen(request!, app: delegate) }
+        if request?.kind == .fullScreenAgain { return WindowCheck.runFullScreenAgain(request!, app: delegate) }
         if request?.kind == .downloads { return DownloadCheck.run(request!, model: delegate.model!, paths: paths) }
+        if request?.kind == .windows { return WindowCheck.run(request!, app: delegate) }
+        if request?.kind == .windowsAgain { return WindowCheck.runAgain(request!, app: delegate) }
         if request?.kind == .privateWindow { return PrivateCheck.run(request!, app: delegate, model: delegate.model!, paths: paths) }
         if request?.kind == .blocker { return UICheck.runBlocker(app: delegate, model: delegate.model!, origin: request!.origin) }
         if request?.kind == .streaming { return UICheck.runStreaming(model: delegate.model!, origin: request!.origin) }

@@ -127,6 +127,10 @@ final class WebKitPage: NSObject, Page {
         operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
     }
 
+    func picture() async -> CGImage? {
+        try? await web?.takeSnapshot(configuration: nil).cgImage(forProposedRect: nil, context: nil, hints: nil)
+    }
+
     func close() {
         guard let web else { return }
         observations = []
