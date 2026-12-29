@@ -46,8 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showMainWindow()
         } else {
             let model = BrowserModel(session.current.workspace.withNothingSelected(), in: session)
-            // An empty one offers its tabs in the sidebar as well as in the command bar.
-            model.isSidebarVisible = link == nil || front.model.isSidebarVisible
+            model.isSidebarVisible = front.model.isSidebarVisible
             model.frame = front.model.frame?.cascaded(on: NSScreen.screens.map(\.visibleFrame))
             let controller = MainWindowController(model: model, app: self)
             windows.append(controller)
@@ -93,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let store = privateStore ?? .nonPersistent()
         privateStore = store
         let model = BrowserModel(session.current.workspace.forPrivateWindow(), in: Session(privateFrom: session, store: store))
+        model.isSidebarVisible = front.model.isSidebarVisible
         model.frame = front.model.frame?.cascaded(on: NSScreen.screens.map(\.visibleFrame))
         let controller = MainWindowController(model: model, app: self)
         privateWindows.append(controller)

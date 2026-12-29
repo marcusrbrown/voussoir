@@ -10,7 +10,7 @@ final class PageArea: NSView {
     private var split: Split?
     private var dragged: (gap: Int, fractions: [Double])?
     private lazy var empty = {
-        let host = NSHostingView(rootView: EmptyPage(isPrivate: model.isPrivate) { [model] in model.commandBar = .newTab })
+        let host = NSHostingView(rootView: EmptyPage(model: model))
         host.sizingOptions = []
         host.safeAreaRegions = []
         return host
@@ -228,15 +228,14 @@ struct CrashCover: View {
 }
 
 private struct EmptyPage: View {
-    let isPrivate: Bool
-    let newTab: () -> Void
+    let model: BrowserModel
 
     var body: some View {
         RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(.background.opacity(0.55))
             .overlay {
                 VStack(spacing: 4) {
-                    Button(action: newTab) {
+                    Button { model.commandBar = .newTab } label: {
                         HStack(spacing: 8) {
                             Text("Search or enter an address")
                             Text("⌘T").foregroundStyle(.tertiary)
@@ -247,7 +246,9 @@ private struct EmptyPage: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    if isPrivate {
+                    // The command bar says the same, in front of it.
+                    .opacity(model.commandBar == nil ? 1 : 0)
+                    if model.isPrivate {
                         Text("Voussoir forgets tabs, history and logins when the last private window closes.\nFiles you download stay, and sites and your network can still see your visits.")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }

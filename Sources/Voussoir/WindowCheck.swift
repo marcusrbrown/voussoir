@@ -37,11 +37,30 @@ enum WindowCheck {
             check("and has the same tabs", two.workspace.withNothingSelected() == one.workspace.withNothingSelected(), nil)
 
             let view = second.window!.contentView as! MainView
-            view.layoutSubtreeIfNeeded()
-            let row = view.hitTest(view.convert(NSPoint(x: 100, y: 300), to: view.superview))
-            check("its sidebar can be used beside the command bar", two.isSidebarVisible && row != nil && view.overlays.allSatisfy { row?.isDescendant(of: $0) == false }, row)
+            @MainActor func sidebarTakesClicks() -> Bool {
+                view.layoutSubtreeIfNeeded()
+                guard two.commandBar != nil, let bar = view.overlays.last,
+                      let row = view.hitTest(view.convert(NSPoint(x: 100, y: 300), to: view.superview)) else { return false }
+                return row !== view && !row.isDescendant(of: bar)
+            }
+            check("its sidebar can be used beside the command bar", await UICheck.until { two.isSidebarVisible && sidebarTakesClicks() }, view.overlays)
+            view.pointer = { second.window!.convertPoint(toScreen: NSPoint(x: 600, y: 300)) }
+            two.isSidebarVisible = false
+            check("a hidden one stays out while there is no tab", await UICheck.until { two.isSidebarPeeking && view.overlays.count == 3 } && sidebarTakesClicks(), view.overlays)
+            try? await Task.sleep(for: .milliseconds(800))
+            check("wherever the pointer is", two.isSidebarPeeking, nil)
+            await picture(second, "15-window-hidden-sidebar")
+            view.pointer = { second.window!.convertPoint(toScreen: NSPoint(x: 100, y: 300)) }
             two.select(shared)
-            check("where a tab closes the bar", two.commandBar == nil && two.selectedTab?.id == shared, two.commandBar)
+            check("choosing a tab there closes the bar", two.commandBar == nil && two.selectedTab?.id == shared, two.commandBar)
+            try? await Task.sleep(for: .milliseconds(800))
+            check("and leaves the sidebar under the pointer", two.isSidebarPeeking, nil)
+            view.pointer = { second.window!.convertPoint(toScreen: NSPoint(x: 600, y: 300)) }
+            check("until that goes", await UICheck.until { !two.isSidebarPeeking && view.overlays.isEmpty }, view.overlays)
+            app.openNewWindow(inBackground: true)
+            check("the next window has a hidden one too", !app.windows[2].model.isSidebarVisible && app.windows[2].model.isSidebarPeeking, nil)
+            app.windows[2].window!.close()
+            two.isSidebarVisible = true
             use(first)
             use(second)
 
@@ -165,7 +184,7 @@ enum WindowCheck {
             app.openNewWindow()
             check("so is a new one from it", await settle([true, true]) && app.windows[1].model.isFullScreen, fullScreen())
             let second = app.windows[1], view = second.window!.contentView as! MainView
-            check("with its sidebar and the command bar", second.model.isSidebarVisible && second.model.commandBar == .newTab && view.overlays.count == 1, nil)
+            check("with the hidden sidebar out and the command bar", !second.model.isSidebarVisible && second.model.isSidebarPeeking && second.model.commandBar == .newTab && view.overlays.count == 3, view.overlays)
             app.openPrivateWindow()
             _ = await UICheck.until { !app.privateWindows.isEmpty }
             check("and a private one", await settle([true, true, true]), fullScreen())

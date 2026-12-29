@@ -16,6 +16,8 @@ final class BrowserModel {
     var isSidebarVisible: Bool { didSet { session.scheduleSave() } }
     /// The hidden sidebar lies over the page while the pointer is on it.
     var isSidebarPeeking = false
+    /// As in Arc, a hidden sidebar stays out over a window with no tab, to choose one from.
+    var holdsSidebar: Bool { !isSidebarVisible && selectedTab == nil }
     var isFinding = false { didSet { if isFinding { commandBar = nil } } }
     /// The row whose name is being edited.
     var renaming: UUID?

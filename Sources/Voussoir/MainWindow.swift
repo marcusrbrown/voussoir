@@ -180,6 +180,11 @@ final class MainView: NSView {
             needsLayout = true
         }
         track { [weak self] in self?.updateOverlays() }
+        track { [weak self] in
+            guard let self else { return }
+            let model = self.model
+            if model.holdsSidebar || model.isSidebarPeeking { peek() }
+        }
     }
 
     override func viewDidMoveToWindow() {
@@ -215,18 +220,24 @@ final class MainView: NSView {
         if event.trackingArea === edge { peek() } else { super.mouseEntered(with: event) }
     }
 
-    /// Shows the hidden sidebar over the page until the pointer has left it.
+    /// Waits to put the sidebar away.
+    private var retreat: Task<Void, Never>?
+
+    /// Shows the hidden sidebar over the page until a tab is selected and the pointer has left it.
     func peek() {
-        guard !model.isSidebarVisible, !model.isSidebarPeeking, !model.isPageFullscreen else { return }
-        model.isSidebarPeeking = true
-        Task { [weak self] in
+        guard !model.isSidebarVisible, !model.isPageFullscreen else { return model.isSidebarPeeking = false }
+        if !model.isSidebarPeeking { model.isSidebarPeeking = true }
+        guard retreat == nil, !model.holdsSidebar else { return }
+        retreat = Task { [weak self] in
             // Asked again and again, because its menus and popovers take the pointer out of it.
             var away = 0
-            while let self, !model.isSidebarVisible, away < 3 {
+            while let self, !model.isSidebarVisible, !model.holdsSidebar, away < 3 {
                 try? await Task.sleep(for: .milliseconds(100))
                 away = isSidebarInUse ? 0 : away + 1
             }
-            self?.model.isSidebarPeeking = false
+            guard let self else { return }
+            retreat = nil
+            if !model.holdsSidebar { model.isSidebarPeeking = false }
         }
     }
 
@@ -291,7 +302,8 @@ final class MainView: NSView {
         // Cards beside the sidebar; without it the page has the whole window.
         let left = model.isSidebarVisible ? width : 0, gap = model.isSidebarVisible ? PageArea.gap : 0
         // A tab in the sidebar can be chosen instead.
-        overlay?.frame = NSRect(x: left, y: 0, width: max(bounds.width - left, 0), height: bounds.height)
+        let beside = model.holdsSidebar ? width : left
+        overlay?.frame = NSRect(x: beside, y: 0, width: max(bounds.width - beside, 0), height: bounds.height)
         sidebar.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
         backing.frame = sidebar.frame
         resizer.frame = NSRect(x: width - 4, y: 0, width: 6, height: bounds.height)
