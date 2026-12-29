@@ -282,6 +282,9 @@ final class MainView: NSView {
 
     var standIns: [CardView] { pages.standIns }
 
+    /// Whether a click there, in the window's coordinates, is the sidebar's.
+    func isSidebar(at point: NSPoint) -> Bool { hitTest(convert(point, to: superview))?.isDescendant(of: sidebar) == true }
+
     /// What covers the pages, back to front.
     var overlays: [NSView] { (backing.isHidden ? [] : [backing, sidebar]) + [findBar, overlay].compactMap { $0 } }
 

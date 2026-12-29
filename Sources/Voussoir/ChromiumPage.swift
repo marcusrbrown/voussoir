@@ -23,6 +23,8 @@ final class ChromiumPage: NSObject, Page {
     @ObservationIgnored private var devToolsWindow: NSWindow?
     @ObservationIgnored weak var delegate: PageDelegate?
     @ObservationIgnored private let isPopup: Bool
+    /// Made out of sight, so its video waits until the page is shown.
+    @ObservationIgnored private let isBehind: Bool
     @ObservationIgnored private var staysInChromium = false
     @ObservationIgnored private static let launch = UUID().uuidString
     /// Downloads under way, the list each is in, and the pages of its profile that closed meanwhile.
@@ -31,10 +33,11 @@ final class ChromiumPage: NSObject, Page {
     /// `profile` is the absolute path of a Chromium profile folder; nil is the default profile.
     /// A private page shares nothing with the profile, only with other private pages.
     /// A nil `url` makes a host for a popup the engine is about to open.
-    init(url: String?, profile: URL?, isPrivate: Bool = false, delegate: PageDelegate? = nil) {
+    init(url: String?, profile: URL?, isPrivate: Bool = false, isBehind: Bool = false, delegate: PageDelegate? = nil) {
         self.url = url ?? ""
         self.delegate = delegate
         isPopup = url == nil
+        self.isBehind = isBehind
         profileID = profile?.lastPathComponent ?? "Default"
         super.init()
         browser = CraBrowser(
@@ -198,6 +201,8 @@ extension ChromiumPage: CraBrowserDelegate {
             if isStopped { load(url) }
         }
     }
+
+    func browserStartsHidden(_ browser: CraBrowser) -> Bool { isBehind }
 
     func browserDidClose(_ browser: CraBrowser) {
         if browser.closedByPage { delegate?.pageDidClose(self) }

@@ -24,7 +24,7 @@ trap cleanup EXIT
 until [ -s "$WORK/port" ]; do sleep 0.1; done
 ORIGIN="http://127.0.0.1:$(cat "$WORK/port")"
 
-# check <engine|ui|downloads|private|windows|windows-again|full-screen|full-screen-again|login-source|logins|blocker|streaming> [data]: the app must report no failures, quit by itself and exit 0. `data` names the profile, for one that an earlier check left.
+# check <engine|ui|downloads|private|windows|windows-again|full-screen|full-screen-again|agents|login-source|logins|blocker|streaming> [data]: the app must report no failures, quit by itself and exit 0. `data` names the profile, for one that an earlier check left.
 check() {
   run_check "$@" && return
   # The engine ends itself with an error when it takes over ten seconds to quit, which it does now and then on GitHub's
@@ -66,6 +66,7 @@ check downloads
 check windows
 check windows-again windows
 check private
+check agents
 # The first search shows that the second would find something.
 grep -rqa news "$WORK/private" || { echo "FAIL found no trace of the main window's pages" >&2; exit 1; }
 if grep -rla only-in-private "$WORK/private"; then

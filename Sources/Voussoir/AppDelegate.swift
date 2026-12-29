@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let paths: AppPaths
     let logins: LoginStorage
     private var session: Session?
+    private var agents: AgentServer?
     /// The normal window used last.
     var model: BrowserModel? { session?.current }
     private(set) var windows: [MainWindowController] = []
@@ -118,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for view in views.isEmpty ? [nil] : views.map(Optional.init) {
             windows.append(MainWindowController(model: BrowserModel(workspace, in: session, view: view), app: self))
         }
+        agents = AgentServer(session: session, file: paths.agentSocket)
         Menus.install(app: self)
         NotificationCenter.default.addObserver(self, selector: #selector(windowBecameMain), name: NSWindow.didBecomeMainNotification, object: nil)
         CraEngineRuntime.setStrayPageHandler { [weak self] url, profile in

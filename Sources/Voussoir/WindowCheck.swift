@@ -39,9 +39,7 @@ enum WindowCheck {
             let view = second.window!.contentView as! MainView
             @MainActor func sidebarTakesClicks() -> Bool {
                 view.layoutSubtreeIfNeeded()
-                guard two.commandBar != nil, let bar = view.overlays.last,
-                      let row = view.hitTest(view.convert(NSPoint(x: 100, y: 300), to: view.superview)) else { return false }
-                return row !== view && !row.isDescendant(of: bar)
+                return two.commandBar != nil && view.isSidebar(at: NSPoint(x: 100, y: 300))
             }
             check("its sidebar can be used beside the command bar", await UICheck.until { two.isSidebarVisible && sidebarTakesClicks() }, view.overlays)
             view.pointer = { second.window!.convertPoint(toScreen: NSPoint(x: 600, y: 300)) }

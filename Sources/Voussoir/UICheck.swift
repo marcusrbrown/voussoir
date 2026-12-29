@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import CraEngine
 import WebKit
 import VoussoirCore
 
@@ -528,7 +529,7 @@ enum UICheck {
     static func limit() {
         Task {
             try await Task.sleep(for: .seconds(110))
-            print("FAIL stuck")
+            print("FAIL stuck with \(CraEngineRuntime.liveBrowserCount()) pages: \(NSApp.windows.filter { $0.isVisible || $0.attachedSheet != nil }.map { "\($0.className) \($0.title)" })")
             exit(1)
         }
     }

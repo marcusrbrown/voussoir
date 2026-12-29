@@ -20,14 +20,42 @@ A small, open-source, Mac-native browser to replace Arc. A voussoir is one of th
 - Netflix, Spotify, Disney+ and other protected streaming, in tabs drawn by WebKit
 - Several windows on the same tabs, which come back after a restart
 - Private windows, with ad blocking, that leave no tabs, history or logins behind
+- A local API for agents: list, open, read, show and close tabs over MCP, once you allow it
 - Downloads that go straight to the Downloads folder, in a list that is kept between launches
 - Import of Arc's spaces, tabs, folders, splits, favorites, link rules and site icons, and in a signed build its logins, passwords, cards, history and site data
 
-Not yet: Touch ID passkeys, automatic updates, the local API. [The roadmap](docs/roadmap.md) has the order.
+Not yet: Touch ID passkeys, automatic updates. [The roadmap](docs/roadmap.md) has the order.
 
 No account and no telemetry. On its own, Voussoir contacts GitHub for uBlock Origin (unless ad blocking is off) and the Chromium services that update extensions, certificate lists and Safe Browsing lists.
 
-[Mothership](https://github.com/marcusrbrown/mothership) and [Panthea](https://github.com/marcusrbrown/panthea) will control it through a local API; it is not embedded in them.
+## Agents
+
+Programs on the same Mac, such as [Mothership](https://github.com/marcusrbrown/mothership) and [Panthea](https://github.com/marcusrbrown/panthea), can use Voussoir through the [Model Context Protocol](https://modelcontextprotocol.io). It is off until you turn it on under **Settings > Agents**.
+
+The agent starts Voussoir's own command, which asks the running app. In OpenCode:
+
+```jsonc
+{
+  "mcp": {
+    "servers": {
+      "voussoir": {
+        "type": "local",
+        "command": ["/Applications/Voussoir.app/Contents/MacOS/Voussoir", "--mcp"]
+      }
+    }
+  }
+}
+```
+
+| Tool | What it does |
+| --- | --- |
+| `list_tabs` | Lists tabs, by title, address or space |
+| `open_tab` | Opens an address behind the tab you are looking at |
+| `read_tab` | Returns a page's text as you see it, loading the page if needed |
+| `show_tab` | Selects a tab in the window you used last |
+| `close_tab` | Archives a Today tab, or unloads a pinned one |
+
+**An agent you connect can read any page in your tabs, also where you are signed in.** Settings can keep whole profiles from agents. They never see private windows. A tab an agent has opened or read carries a mark in the sidebar until you go to it.
 
 ## Building
 
