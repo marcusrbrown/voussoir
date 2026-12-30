@@ -69,9 +69,39 @@ struct SettingsView: View {
             } footer: {
                 Text("The first rule that fits a link picks its space.").font(.caption).foregroundStyle(.secondary)
             }
+            AgentSection(model: model, preferences: preferences)
         }
         .formStyle(.grouped)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in isDefault = AppDelegate.isDefaultBrowser }
+    }
+}
+
+private struct AgentSection: View {
+    let model: BrowserModel
+    @Binding var preferences: Preferences
+
+    private var command: String { "\(Bundle.main.executablePath ?? "") --mcp" }
+
+    var body: some View {
+        Section {
+            Toggle("Let agents on this Mac use Voussoir", isOn: $preferences.allowsAgents)
+            if preferences.allowsAgents {
+                ForEach(model.workspace.profiles) { profile in
+                    Toggle("Tabs in \(profile.name)", isOn: Binding { !preferences.profilesHiddenFromAgents.contains(profile.id) } set: { isOn in
+                        if isOn { preferences.profilesHiddenFromAgents.remove(profile.id) } else { preferences.profilesHiddenFromAgents.insert(profile.id) }
+                    })
+                }
+                LabeledContent("MCP command") {
+                    Text(command).font(.callout.monospaced()).textSelection(.enabled).lineLimit(2)
+                    IconButton("doc.on.doc", help: "Copy", size: 22) { copyToPasteboard(command) }
+                }
+            }
+        } header: {
+            Text("Agents")
+        } footer: {
+            Text("An agent can list, open, show and close your tabs, and read any page in them as you see it, also where you are signed in. It never sees private windows.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 

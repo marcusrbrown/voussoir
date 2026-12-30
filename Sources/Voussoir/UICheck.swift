@@ -434,7 +434,7 @@ enum UICheck {
             for _ in 0..<80 where state?.hasPrefix("played") != true {
                 try? await Task.sleep(for: .milliseconds(250))
                 state = try? await page?.evaluate(
-                    "(v.currentTime > 2 ? 'played ' : 'at ' + v.currentTime + ' ') + v.videoWidth + 'x' + v.videoHeight + ' ' + steps.join(', ')") as? String
+                    "(v.currentTime > 2 ? 'played ' : 'at ' + v.currentTime + ' ') + v.videoWidth + 'x' + v.videoHeight + ' ' + steps.join(', ')", asUser: true) as? String
             }
             check("a FairPlay stream plays", state?.hasPrefix("played") == true, state)
             print("INFO \(state ?? "nil")")
@@ -451,13 +451,13 @@ enum UICheck {
                   window.audio = new AudioContext(); const tone = audio.createOscillator(), quiet = audio.createGain();
                   quiet.gain.value = 0.002; tone.connect(quiet).connect(audio.destination); tone.start(); await audio.resume();
                 })()
-                """)
+                """, asUser: true)
             check("a playing tab shows it", await until { music?.isAudible == true }, nil)
             model.open("\(origin)/elsewhere")
             try? await Task.sleep(for: .seconds(1))
-            let before = try? await music?.evaluate("audio.currentTime") as? Double
+            let before = try? await music?.evaluate("audio.currentTime", asUser: true) as? Double
             try? await Task.sleep(for: .seconds(3))
-            let after = try? await music?.evaluate("audio.currentTime") as? Double
+            let after = try? await music?.evaluate("audio.currentTime", asUser: true) as? Double
             check("and goes on playing behind another", (after ?? 0) - (before ?? 0) > 2.5 && music?.isAudible == true, [before, after])
             weak var stream: WKWebView?, sound: WKWebView?
             (stream, sound) = (page?.web, music?.web)
@@ -528,7 +528,7 @@ enum UICheck {
     static func limit() {
         Task {
             try await Task.sleep(for: .seconds(110))
-            print("FAIL stuck")
+            print("FAIL stuck with \(Engine.pageCount) pages and \(NSApp.windows.filter(\.isVisible).map(\.className))")
             exit(1)
         }
     }

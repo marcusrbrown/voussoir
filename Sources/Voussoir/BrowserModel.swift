@@ -122,6 +122,9 @@ final class BrowserModel {
         }
     }
 
+    /// Opens a tab without going to it.
+    func openBehind(_ url: String, in space: Space.ID) -> Tab.ID { edit { $0.open(url, in: space, select: false) } }
+
     func submit(_ input: AddressInput) {
         let url = input.url(searchingWith: workspace.preferences.searchTemplate)
         if commandBar == .editAddress, let page = currentPage, let id = id(of: page) {
@@ -133,13 +136,15 @@ final class BrowserModel {
         focusPage()
     }
 
-    func select(_ id: Tab.ID) {
+    func select(_ id: Tab.ID, takesKeys: Bool = true) {
         commandBar = nil
+        session.agentMarks[id] = nil
         edit { $0.select(id) }
-        focusPage()
+        if takesKeys { focusPage() }
     }
 
     func close(_ id: Tab.ID) {
+        session.agentMarks[id] = nil
         edit { $0.close(id) }
         session.unload(id)
         // A favorite or pinned tab can still be on screen, as a pane of a split or in another window.

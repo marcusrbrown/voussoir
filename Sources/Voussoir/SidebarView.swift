@@ -192,6 +192,7 @@ private struct FavoritesGrid: View {
                         .background(
                             .primary.opacity(model.workspace.activeSpace.selectedTabID == tab.id ? 0.2 : 0.08),
                             in: .rect(cornerRadius: 10, style: .continuous))
+                        .overlay(alignment: .topTrailing) { AgentMark(model: model, tab: tab).font(.caption).padding(5) }
                 }
                 .buttonStyle(.plain)
                 .help(tab.displayName)
@@ -272,6 +273,18 @@ private struct Rows: View {
     }
 }
 
+/// Says that an agent has used the tab since the user last went to it.
+private struct AgentMark: View {
+    let model: BrowserModel
+    let tab: Tab
+
+    var body: some View {
+        if let agent = model.session.agentMarks[tab.id] {
+            Image(systemName: "sparkles").foregroundStyle(.secondary).help("Used by \(agent)").accessibilityLabel("Used by \(agent)")
+        }
+    }
+}
+
 private struct TabRow: View {
     let model: BrowserModel
     let tab: Tab
@@ -295,6 +308,7 @@ private struct TabRow: View {
                 Text(tab.displayName).lineLimit(1).opacity(isPinned && page == nil ? 0.75 : 1)
             }
             Spacer(minLength: 0)
+            AgentMark(model: model, tab: tab)
             if page?.isAudible == true { Image(systemName: "speaker.wave.2").foregroundStyle(.secondary) }
             // A pinned tab that is not loaded has nothing to close.
             if isHovered, !isPinned || page != nil {
@@ -328,6 +342,7 @@ private struct SplitRow: View {
                     Favicon(model: model, tab: tab, size: 16)
                     Text(tab.displayName).lineLimit(1)
                     Spacer(minLength: 0)
+                    AgentMark(model: model, tab: tab)
                 }
                 .padding(.horizontal, 6)
                 .frame(height: 24)

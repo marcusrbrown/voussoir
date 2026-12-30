@@ -1,6 +1,8 @@
 import AppKit
 import VoussoirCore
 
+if CommandLine.arguments.dropFirst().first == "--mcp" { AgentCommand.run() }
+
 // The engine's private DevTools pipe, which presses extension buttons, can only use descriptors 3 and 4. Hold them before
 // anything else opens a file; the engine takes them over.
 let null = open("/dev/null", O_RDWR | O_CLOEXEC)
@@ -50,7 +52,7 @@ let ran = Engine.run(paths: paths, useKeychain: logins.usesKeychain, extensions:
     switch request?.kind {
     case .engine: return EngineCheck.start(origin: request!.origin, paths: paths)
     case .loginSource, .logins: return LoginCheck.start(request!, paths: paths, logins: logins)
-    case .ui, .downloads, .privateWindow, .windows, .windowsAgain, .fullScreen, .fullScreenAgain, .blocker, .streaming:
+    case .ui, .downloads, .privateWindow, .windows, .windowsAgain, .fullScreen, .fullScreenAgain, .agents, .blocker, .streaming:
         if ![.windowsAgain, .fullScreenAgain].contains(request?.kind) { try! UICheck.prepare(paths, origin: request!.origin) }
         // WebKit keeps these outside the throwaway folder, and in use until the app is gone. The script removes them.
         for profile in ["Default", "Profile 1"] { print("STORE \(WebKitStores(paths: paths).id(for: profile))") }
@@ -60,6 +62,7 @@ let ran = Engine.run(paths: paths, useKeychain: logins.usesKeychain, extensions:
         if request?.kind == .fullScreenAgain { return WindowCheck.runFullScreenAgain(request!, app: delegate) }
         if request?.kind == .downloads { return DownloadCheck.run(request!, model: delegate.model!, paths: paths) }
         if request?.kind == .windows { return WindowCheck.run(request!, app: delegate) }
+        if request?.kind == .agents { return AgentCheck.run(request!, app: delegate) }
         if request?.kind == .windowsAgain { return WindowCheck.runAgain(request!, app: delegate) }
         if request?.kind == .privateWindow { return PrivateCheck.run(request!, app: delegate, model: delegate.model!, paths: paths) }
         if request?.kind == .blocker { return UICheck.runBlocker(app: delegate, model: delegate.model!, origin: request!.origin) }

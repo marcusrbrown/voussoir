@@ -13,6 +13,8 @@ final class Session {
     let favicons: FaviconStore
     let extensions: Extensions
     let downloads: Downloads
+    /// Tabs an agent has opened or read, and its name, until the user goes to them.
+    var agentMarks: [Tab.ID: String] = [:]
     /// Nothing is saved, and pages keep their data in memory until the last private window closes.
     let isPrivate: Bool
     /// Opens a private window with a link.
@@ -110,14 +112,24 @@ final class Session {
     }
 
     /// The address picks the engine. A popup without one gets its opener's, or the two could not talk.
-    func makePage(url: String?, profileID: Profile.ID, openedBy opener: Page? = nil, for window: BrowserModel) -> Page {
+    func makePage(url: String?, profileID: Profile.ID, openedBy opener: Page? = nil, isBehind: Bool = false, for window: BrowserModel) -> Page {
         if url.map(window.workspace.usesWebKit) ?? (opener is WebKitPage) {
             return WebKitPage(url: url, profileID: profileID, store: webKitStore(profileID), delegate: window)
         }
-        return ChromiumPage(url: url, profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), isPrivate: isPrivate, delegate: window)
+        return ChromiumPage(url: url, profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), isPrivate: isPrivate, isBehind: isBehind, delegate: window)
     }
 
     func keep(_ page: Page, for id: Tab.ID) { pages[id] = page }
+
+    /// The tab's page, made without showing it if there is none yet.
+    func load(_ id: Tab.ID) -> Page? {
+        if let page = pages[id] { return page }
+        guard let tab = current.workspace.tab(id), let profile = current.workspace.profileID(of: id) else { return nil }
+        let page = makePage(url: tab.url, profileID: profile, isBehind: true, for: current)
+        pages[id] = page
+        return page
+    }
+
     func id(of page: Page) -> Tab.ID? { pages.first { $0.value === page }?.key }
 
     func unload(_ id: Tab.ID) {

@@ -1,5 +1,5 @@
 """Pages for the checks: every path answers with a small page named after it. /sign-in sets cookies, /cookies shows
-the ones it got, /file is a download, and /slow is one that takes two seconds. Prints its port."""
+the ones it got, /file is a download, /slow is one that takes two seconds, as the page /late does. Prints its port."""
 import html
 import http.server
 import time
@@ -22,7 +22,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", "login=kept; HttpOnly; SameSite=Lax; Max-Age=86400")
             self.send_header("Set-Cookie", "session=kept; HttpOnly; SameSite=Lax")
         self.end_headers()
-        if name == "slow":
+        if name in ("slow", "late"):
             self.wfile.write(body[:100])
             self.wfile.flush()
             time.sleep(2)

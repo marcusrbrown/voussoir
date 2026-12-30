@@ -30,5 +30,7 @@ public struct AppPaths: Sendable {
     /// A profile's folder, by its Chromium name ("Default", "Profile 1").
     public func profile(_ folder: String) -> URL { engine.appending(path: folder, directoryHint: .isDirectory) }
     public var workspace: URL { root.appending(path: "workspace.json") }
+    /// Where `Voussoir --mcp` reaches the app.
+    public var agentSocket: URL { root.appending(path: "agents.sock") }
     public var downloads: URL { root.appending(path: "downloads.json") }
 }
