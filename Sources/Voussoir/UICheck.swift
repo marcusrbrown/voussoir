@@ -216,7 +216,9 @@ enum UICheck {
             check("an extension's script runs in pages", ran == "ran", ran)
             let button = model.extensions.installed["Profile 1"]?.first { $0.name == "Check" }
             check("the extension is listed with its button", button?.hasAction == true, model.extensions.installed)
-            if let button, let page = model.currentPage as? ChromiumPage {
+            if ProcessInfo.processInfo.environment["CI"] == nil {
+                print("SKIP its button: the popup would bring the app to the front, over whatever the user is doing")
+            } else if let button, let page = model.currentPage as? ChromiumPage {
                 let anchor = app.mainWindow!.convertPoint(toScreen: NSPoint(x: 100, y: 700))
                 do { try await model.extensions.press(button.id, on: page, anchor: anchor) } catch { check("its button works", false, error) }
                 var opened: String?
