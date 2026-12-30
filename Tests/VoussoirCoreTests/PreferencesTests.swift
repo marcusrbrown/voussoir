@@ -92,3 +92,9 @@ import Testing
     #expect(window.preferences.archiveAfterHours == nil && window.routedSpace(for: "https://github.com") == nil)
     #expect(window.isValid && workspace.space(window.activeSpaceID) == nil)
 }
+
+@Test func theChoiceAboutTooltipsIsKept() throws {
+    var preferences = Preferences()
+    preferences.showsTips = false
+    #expect(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(preferences)) == preferences)
+}

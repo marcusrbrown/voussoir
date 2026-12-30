@@ -150,5 +150,5 @@ private let meta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07
 
 @Test func savedFilesFromBeforeAgentsKeepThemOut() throws {
     let old = try JSONDecoder().decode(Preferences.self, from: Data(#"{"searchTemplate":"https://a.example/%s"}"#.utf8))
-    #expect(!old.agentsMayAct && !old.allowsAgents && old.profilesHiddenFromAgents.isEmpty)
+    #expect(old.showsTips && !old.agentsMayAct && !old.allowsAgents && old.profilesHiddenFromAgents.isEmpty)
 }

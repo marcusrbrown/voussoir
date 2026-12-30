@@ -34,12 +34,18 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
     /// Where ⌘O puts the page, as its button says.
     private let space: Space
 
-    static func show(_ url: String, model: BrowserModel, profileID: Profile.ID? = nil, inBackground: Bool = false) {
-        _ = LittleWindowController(page: model.pageForLittleWindow(url, profileID: profileID), model: model, takesKeys: !inBackground)
+    /// Over the page that has the link, or else in the middle of the screen.
+    static func show(_ url: String, model: BrowserModel, over opener: Page? = nil, inBackground: Bool = false) {
+        var frame: NSRect?
+        if let view = opener?.view, let around = view.window?.convertToScreen(view.convert(view.bounds, to: nil)) {
+            let dx = min(around.width * 0.08, max(around.width - 480, 0) / 2), dy = min(around.height * 0.06, max(around.height - 360, 0) / 2)
+            frame = around.insetBy(dx: dx, dy: dy)
+        }
+        _ = LittleWindowController(page: model.pageForLittleWindow(url, profileID: opener?.profileID), model: model, frame: frame, takesKeys: !inBackground)
     }
 
     /// `takesKeys` only for what the user has just asked for: a panel gets the keyboard even while another app is in front.
-    private init(page: Page, model: BrowserModel, from opener: NSWindow? = nil, takesKeys: Bool) {
+    private init(page: Page, model: BrowserModel, from opener: NSWindow? = nil, frame: NSRect? = nil, takesKeys: Bool) {
         session = model.session
         self.page = page
         space = model.workspace.space(using: page.profileID) ?? model.workspace.activeSpace
@@ -61,6 +67,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
             let size = NSSize(width: min(920, area.width), height: min(720, area.height))
             window.setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), display: false)
         }
+        if let frame { window.setFrame(frame, display: false) }
         if takesKeys {
             window.makeKeyAndOrderFront(nil)
             page.focus()
@@ -101,6 +108,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
             page.view.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
         track { [weak page, weak content] in if let page, let content { CrashCover.update(page, in: content) } }
+        LinkBar.follow(page, in: content) { [weak session] in session?.current.workspace.preferences.showsTips == true }
     }
 
     /// The page behind the key window, when that is a little window.

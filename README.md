@@ -14,6 +14,8 @@ A small, open-source, Mac-native browser to replace Arc. A voussoir is one of th
 - A command bar for addresses, searches, open tabs and the archive
 - Split view with resizable panes
 - A little window for links from other apps, and rules that send links to a space
+- Shift-click a link to look at it over the page you are on
+- Link addresses and tooltips under the pointer, with a switch in Settings
 - Settings for the search engine, archiving and link rules
 - Chrome extensions, Manifest V2 included, with toolbar buttons
 - Ad blocking with uBlock Origin

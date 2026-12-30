@@ -69,10 +69,15 @@ final class BrowserModel {
     /// The selected tab's page, which another window may be drawing.
     var currentPage: Page? { workspace.activeSpace.selectedTabID.flatMap { pages[$0] } }
 
+    /// The page over the selected tab's, from a Shift-clicked link.
+    var glance: Page? { workspace.activeSpace.selectedTabID.flatMap { session.glances[$0] } }
+    /// What the user looks at.
+    var frontPage: Page? { glance ?? currentPage }
+
     /// Whether this window draws a tab's page, rather than another one that shows it too.
     func draws(_ id: Tab.ID) -> Bool { session.holder(of: id) === self }
     /// The page has asked for the whole window, and this is the window.
-    var isPageFullscreen: Bool { currentPage?.isFullscreen == true && workspace.activeSpace.selectedTabID.map(draws) == true }
+    var isPageFullscreen: Bool { frontPage?.isFullscreen == true && workspace.activeSpace.selectedTabID.map(draws) == true }
 
     // MARK: Changing
 
@@ -100,7 +105,7 @@ final class BrowserModel {
 
     /// Gives the page the keyboard, if it is this window's.
     func focusPage() {
-        guard let id = workspace.activeSpace.selectedTabID, draws(id), let page = currentPage else { return }
+        guard let id = workspace.activeSpace.selectedTabID, draws(id), let page = frontPage else { return }
         // Still in the window it comes from, which focusing it would bring forward.
         if let holder = page.view.window?.windowController as? MainWindowController, holder.model !== self { page.view.removeFromSuperview() }
         page.focus()
@@ -115,7 +120,7 @@ final class BrowserModel {
 
     /// Shows an address in the tab with a new page, which gets the engine for it.
     private func replacePage(of id: Tab.ID, with url: String) {
-        session.unload(id)
+        session.unload(id, keepsGlance: true)
         edit { $0.updateTab(id) { $0.url = url } }
         if id == workspace.activeSpace.selectedTabID { focusPage() }
     }
@@ -147,8 +152,8 @@ final class BrowserModel {
 
     func submit(_ input: AddressInput) {
         let url = input.url(searchingWith: workspace.preferences.searchTemplate)
-        if commandBar == .editAddress, let page = currentPage, let id = id(of: page) {
-            if self.page(page, fits: url) { page.load(url) } else { replacePage(of: id, with: url) }
+        if commandBar == .editAddress, let page = frontPage {
+            if self.page(page, fits: url) { page.load(url) } else { self.page(page, handsOff: url) }
         } else {
             open(url)
         }
@@ -169,6 +174,20 @@ final class BrowserModel {
         session.unload(id)
         // A favorite or pinned tab can still be on screen, as a pane of a split or in another window.
         session.reconcile()
+    }
+
+    func closeGlance() {
+        guard let id = workspace.activeSpace.selectedTabID, glance != nil else { return }
+        session.setGlance(nil, over: id)
+        focusPage()
+    }
+
+    /// Makes a tab of the glance, next to the one it is from.
+    func keepGlance() {
+        guard let id = workspace.activeSpace.selectedTabID, let page = session.takeGlance(over: id) else { return }
+        page.view.removeFromSuperview()
+        _ = adopt(page, in: workspace.activeSpaceID, after: id)
+        focusPage()
     }
 
     func closeSelected() { if let id = workspace.activeSpace.selectedTabID { close(id) } }
@@ -220,7 +239,7 @@ final class BrowserModel {
         guard let hours = workspace.preferences.archiveAfterHours else { return }
         // A tab stays while a window has it selected in any space.
         let selected = session.windows.flatMap { $0.workspace.spaces.compactMap(\.selectedTabID) }
-        let inUse = session.visibleTabIDs.union(selected).union(pages.filter { $0.value.isAudible }.keys)
+        let inUse = session.visibleTabIDs.union(selected).union(pages.filter { $0.value.isAudible }.keys).union(session.glances.filter { $0.value.isAudible }.keys)
         edit { _ = $0.archiveIdle(for: TimeInterval(hours) * 3600, keep: inUse) }
     }
 
@@ -292,12 +311,12 @@ final class BrowserModel {
     }
 
     /// Takes a little window's page as a tab, in `space` or another one of its profile. False when there is none left.
-    func adopt(_ page: Page, in space: Space.ID) -> Bool {
+    func adopt(_ page: Page, in space: Space.ID, after opener: Tab.ID? = nil) -> Bool {
         let wanted = workspace.space(space).flatMap { $0.profileID == page.profileID ? $0 : nil }
         guard let target = wanted ?? workspace.space(using: page.profileID) else { return false }
         page.delegate = self
         edit {
-            let id = $0.open(page.url, in: target.id, select: false)
+            let id = $0.open(page.url, in: target.id, after: opener, select: false)
             // Before anything looks for the tab's page, and makes one.
             session.keep(page, for: id)
             $0.updateTab(id) { $0.title = page.title }
@@ -328,7 +347,7 @@ extension BrowserModel: PageDelegate {
     func page(_ page: Page, didLoadFavicon image: NSImage) { favicons.store(image, for: page.url) }
 
     func page(_ page: Page, opensTab url: String, inBackground: Bool) {
-        let opener = id(of: page)
+        let opener = id(of: page) ?? session.opener(of: page)
         guard let space = workspace.space(using: page.profileID) else { return }
         let behind = inBackground || staysBehind(opener)
         edit {
@@ -338,7 +357,7 @@ extension BrowserModel: PageDelegate {
     }
 
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
-        guard let opener = id(of: page), let space = workspace.space(using: page.profileID) else { return nil }
+        guard let opener = id(of: page) ?? session.opener(of: page), let space = workspace.space(using: page.profileID) else { return nil }
         let host = popupPage(openedBy: page), behind = inBackground || staysBehind(opener)
         edit {
             let id = $0.open(url, in: space.id, after: opener, select: false)
@@ -351,12 +370,22 @@ extension BrowserModel: PageDelegate {
     func page(_ page: Page, opensWindow url: String, _ kind: LinkWindow) {
         switch kind {
         case .new: session.openWindow(url, page.profileID)
-        case .little: LittleWindowController.show(url, model: self, profileID: page.profileID)
+        // A little one would outlast the private windows.
+        case .little: if isPrivate { session.openPrivately(url) } else { LittleWindowController.show(url, model: self, over: page) }
         case .privately: session.openPrivately(url)
+        case .glance:
+            // A little window's page has no tab to lie over.
+            guard let id = id(of: page) ?? session.opener(of: page) else { return self.page(page, opensWindow: url, .little) }
+            session.setGlance(makePage(url: url, profileID: page.profileID), over: id)
+            if id == workspace.activeSpace.selectedTabID { focusPage() }
         }
     }
 
-    func page(_ page: Page, handsOff url: String) { if let id = id(of: page) { replacePage(of: id, with: url) } }
+    func page(_ page: Page, handsOff url: String) {
+        if let id = id(of: page) { replacePage(of: id, with: url) } else { self.page(page, opensWindow: url, .glance) }
+    }
 
-    func pageDidClose(_ page: Page) { if let id = id(of: page) { close(id) } }
+    func pageDidClose(_ page: Page) {
+        if let id = id(of: page) { close(id) } else if let id = session.opener(of: page) { session.setGlance(nil, over: id) }
+    }
 }

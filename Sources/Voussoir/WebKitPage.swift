@@ -16,6 +16,7 @@ final class WebKitPage: NSObject, Page {
     private(set) var isAudible = false
     let isFullscreen = false
     private(set) var hasCrashed = false
+    private(set) var hoveredLink = ""
     private(set) var findResult: (active: Int, count: Int)?
 
     let profileID: String
@@ -171,6 +172,8 @@ final class WebKitPage: NSObject, Page {
         }
     }
 
+    func pointerLeft() { hoveredLink = "" }
+
     func stopFinding() { findResult = nil }
 
     /// WebKit always runs this as if the user had asked for it. What the user has not asked for stays out of reach of the
@@ -212,6 +215,11 @@ extension WebKitPage: WKNavigationDelegate {
         guard ["http", "https", "about", "blob", "data"].contains(scheme) else {
             // Another app's link, as in Spotify's "Open in Desktop app". Never local files, and never without the user.
             if action.isByUser, scheme != "file", webView.window?.attachedSheet == nil { Task { await openInApp(url) } }
+            return .cancel
+        }
+        if action.opensAsTab, action.isShiftClick {
+            // From a glance it closes this page, which has to answer first.
+            Task { delegate?.page(self, opensWindow: url.absoluteString, .glance) }
             return .cancel
         }
         // WebKit counts buttons as bits; 4 is the middle one.
@@ -271,6 +279,10 @@ extension WebKitPage: WKUIDelegate {
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
         let url = action.request.url?.absoluteString ?? ""
+        if action.opensAsTab, action.isShiftClick {
+            Task { delegate?.page(self, opensWindow: url, .glance) }
+            return nil
+        }
         if action.opensAsTab {
             delegate?.page(self, opensTab: url, inBackground: action.modifierFlags.contains(.command) && !action.modifierFlags.contains(.shift))
             return nil
@@ -280,6 +292,14 @@ extension WebKitPage: WKUIDelegate {
     }
 
     func webViewDidClose(_ webView: WKWebView) { delegate?.pageDidClose(self) }
+
+    /// WebKit tells only Safari, by a private name.
+    @objc(_webView:mouseDidMoveOverElement:withFlags:userInfo:)
+    func webView(_ webView: WKWebView, pointerMovedOver element: NSObject, flags: UInt, userInfo: Any?) {
+        guard element.responds(to: Selector(("absoluteLinkURL"))) else { return }
+        let link = (element.value(forKey: "absoluteLinkURL") as? URL)?.absoluteString ?? ""
+        if link != hoveredLink { hoveredLink = link }
+    }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
         _ = await ask(message, from: frame.securityOrigin.host, button: "OK", canCancel: false)
@@ -311,6 +331,9 @@ extension WebKitPage: WKUIDelegate {
 extension WKNavigationAction {
     /// A link to an address that means the same in any page, unlike a blob, which only its own page can read.
     fileprivate var opensAsTab: Bool { navigationType == .linkActivated && ["http", "https"].contains(request.url?.scheme?.lowercased()) }
+
+    /// With ⌘ as well it is for a tab in front.
+    fileprivate var isShiftClick: Bool { buttonNumber != 4 && modifierFlags.intersection([.shift, .command, .option]) == .shift }
 
     /// Scripts can click links too. Only WebKit's private word for it tells them from the user.
     fileprivate var isByUser: Bool { responds(to: Selector(("_isUserInitiated"))) && value(forKey: "_isUserInitiated") as? Bool == true }

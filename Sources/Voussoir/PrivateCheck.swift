@@ -52,10 +52,13 @@ enum PrivateCheck {
             _ = try? await second.currentPage?.evaluate("""
                 void Object.assign(document.createElement('a'), { href: '/shift-only-in-private' }).dispatchEvent(new MouseEvent('click', { shiftKey: true, bubbles: true }))
                 """, asUser: true)
-            let shifted = await UICheck.until { app.privateWindows.contains { $0.model.selectedTab?.title == "Page shift-only-in-private" } }
-            check("a ⇧-clicked link stays private", shifted, app.privateWindows.map(\.model.workspace))
+            let shifted = await UICheck.until { second.glance?.title == "Page shift-only-in-private" }
+            check("a ⇧-clicked link stays private", shifted && (second.glance as? ChromiumPage)?.browser.isIncognito == true, second.glance?.title)
+            second.closeGlance()
             second.currentPage?.delegate?.page(second.currentPage!, opensWindow: "\(request.origin)/menu-only-in-private", .privately)
             check("so does one from a page's menu", await UICheck.until { app.privateWindows.last?.model.selectedTab?.title == "Page menu-only-in-private" }, nil)
+            second.page(second.currentPage!, opensWindow: "\(request.origin)/shift-click-in-private", .little)
+            check("and a little window's link", await UICheck.until { app.privateWindows.last?.model.selectedTab?.title == "Page shift-click-in-private" } && LittleWindowController.latest == nil, app.privateWindows.map(\.model.workspace))
 
             second.open("\(request.origin)/file?only-in-private")
             check("a private download finishes", await UICheck.until { second.downloads.items.first?.state == .done }, second.downloads.items)

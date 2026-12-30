@@ -183,6 +183,84 @@ enum UICheck {
             app.mainWindow!.appearance = NSAppearance(named: .aqua)
             await picture("7-second-space-light")
 
+            // A link under the pointer, and a Shift-click on it.
+            model.open("\(origin)/links")
+            _ = await until { model.currentPage?.title == "Page links" && model.currentPage?.isLoading == false }
+            if let page = model.currentPage as? ChromiumPage {
+                @MainActor func mouse(_ type: String, _ button: String, shift: Bool = false) async {
+                    // Now, as the link moves while the page gets its size.
+                    let place = try? await page.evaluate("(() => { const box = document.querySelector('a').getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2] })()") as? [Double]
+                    _ = try? await page.devTools("Input.dispatchMouseEvent", ["type": type, "x": place?.first ?? 0, "y": place?.last ?? 0, "button": button, "buttons": type == "mousePressed" ? 1 : 0, "clickCount": button == "left" ? 1 : 0, "modifiers": shift ? 8 : 0])
+                }
+                @MainActor func bar() -> NSView? { page.view.superview?.subviews.first { $0 is LinkBar.Host } }
+                for _ in 0..<5 where page.hoveredLink.isEmpty {
+                    await mouse("mouseMoved", "none")
+                    _ = await until(seconds: 2) { !page.hoveredLink.isEmpty }
+                }
+                check("a link shows its address", await until { page.hoveredLink == "\(origin)/next" && bar() != nil }, page.hoveredLink)
+                try? await Task.sleep(for: .milliseconds(300))
+                await picture("21-link-address")
+                var preferences = model.workspace.preferences
+                preferences.showsTips = false
+                model.setPreferences(preferences)
+                check("unless the user has turned that off", await until { bar() == nil }, bar())
+                preferences.showsTips = true
+                model.setPreferences(preferences)
+                let tabs = model.workspace.allTabIDs
+                await mouse("mousePressed", "left", shift: true)
+                await mouse("mouseReleased", "left", shift: true)
+                let main = app.mainWindow!.contentView as! MainView
+                check("a Shift-click opens the link over the page", await until { model.glance?.title == "Page next" && main.glance?.page === model.glance }, model.glance?.title)
+                check("in no tab or window", model.workspace.allTabIDs == tabs && model.currentPage === page && LittleWindowController.latest == nil, nil)
+                check("and has the keyboard", await until { (app.mainWindow!.firstResponder as? NSView)?.isDescendant(of: main.glance ?? NSView()) == true }, app.mainWindow!.firstResponder)
+                try? await Task.sleep(for: .milliseconds(300))
+                await picture("22-glance")
+                func again() async {
+                    await mouse("mousePressed", "left", shift: true)
+                    await mouse("mouseReleased", "left", shift: true)
+                    _ = await until { model.glance?.title == "Page next" && main.glance != nil }
+                }
+                let kept = model.glance, tab = model.selectedTab!.id
+                press("l")
+                check("⌘L shows the address in it", await until { (app.mainWindow!.firstResponder as? NSTextView)?.string == "\(origin)/next" }, app.mainWindow!.firstResponder)
+                model.submit(AddressInput("\(origin)/edited")!)
+                check("and changes only that", await until { model.glance?.title == "Page edited" } && model.glance === kept && model.currentPage === page && page.title == "Page links", model.glance?.title)
+                model.isFinding = true
+                _ = await until { main.overlays.count == 1 }
+                main.glance?.escape()
+                check("Esc closes the find bar first", !model.isFinding && model.glance === kept, model.glance)
+                press("t")
+                model.submit(AddressInput("\(origin)/aside")!)
+                check("a new tab leaves it alone", await until { model.selectedTab?.title == "Page aside" && main.glance == nil }, model.selectedTab)
+                model.closeSelected()
+                model.select(tab)
+                _ = await until { main.glance?.page === kept }
+                model.step(by: 1)
+                check("it stays with its tab", await until { main.glance == nil } && model.selectedTab?.id != tab, model.selectedTab)
+                model.select(tab)
+                check("and comes back with it", await until { main.glance?.page === kept && kept != nil }, main.glance)
+                press("w")
+                check("⌘W closes only the glance", await until { main.glance == nil } && model.selectedTab?.id == tab && model.currentPage === page, model.selectedTab)
+                await again()
+                hit("\u{1b}", 53)
+                check("Esc closes it too", await until { model.glance == nil && main.glance == nil }, model.glance)
+                await again()
+                // Straight to the view, as a window that is not in front takes the first click for itself.
+                if let glance = main.glance {
+                    let beside = glance.convert(NSPoint(x: 12, y: glance.bounds.midY), to: nil)
+                    let view = main.hitTest(main.convert(beside, to: main.superview))
+                    if let view, GlanceView.around(view) === glance { view.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: beside, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: app.mainWindow!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
+                }
+                check("and so does a click beside it", await until { model.glance == nil && main.glance == nil } && model.selectedTab?.id == tab, model.glance)
+                await again()
+                let page = model.glance
+                press("o")
+                check("⌘O keeps it as a tab, still loaded", await until { model.selectedTab?.title == "Page next" && model.currentPage === page && page != nil && model.glance == nil }, model.selectedTab)
+                model.closeSelected()
+                model.select(tab)
+            }
+            model.closeSelected()
+
             check("other links are left for a little window", !model.route("\(origin)/other"))
             LittleWindowController.show("\(origin)/other", model: model, inBackground: true)
             let little = LittleWindowController.latest
@@ -375,6 +453,39 @@ enum UICheck {
         check("a link to such a site changes the engine", await until { model.currentPage is WebKitPage && model.selectedTab?.title == "Page next" }, model.selectedTab)
         check("in the same tab", model.selectedTab?.id == tab, nil)
 
+        model.open("\(origin)/links")
+        _ = await until { model.currentPage?.title == "Page links" }
+        if let below = model.currentPage {
+            below.delegate?.page(below, opensWindow: "\(origin)/next", .glance)
+            _ = await until { model.glance?.title == "Page next" }
+            let glance = model.glance
+            _ = try? await glance?.evaluate("void (document.body.innerHTML = '<input value=typed>', document.querySelector('input').focus())")
+            _ = try? await below.evaluate("void (location.href = '\(site)/next')")
+            check("a page under a glance changes engine", await until { model.currentPage is WebKitPage && model.currentPage?.title == "Page next" }, model.currentPage)
+            let typed = try? await model.glance?.evaluate("document.querySelector('input')?.value") as? String
+            check("and leaves what is typed there", glance != nil && model.glance === glance && typed == "typed", typed)
+            check("and the keyboard", (below.view.window ?? model.currentPage?.view.window).flatMap { $0.firstResponder as? NSView }.flatMap(GlanceView.around) != nil, model.currentPage?.view.window?.firstResponder)
+            model.closeGlance()
+        }
+        model.closeSelected()
+
+        // The same out of sight, where the tab gets no page for now. Then it goes to another profile.
+        model.open("\(origin)/links")
+        _ = await until { model.currentPage?.title == "Page links" }
+        if let below = model.currentPage, let tab = model.selectedTab?.id {
+            below.delegate?.page(below, opensWindow: "\(origin)/next", .glance)
+            _ = await until { model.glance?.title == "Page next" }
+            let glance = model.glance
+            model.open("\(origin)/aside")
+            _ = await until { model.selectedTab?.title == "Page aside" }
+            _ = try? await below.evaluate("void (location.href = '\(site)/next')")
+            check("a hidden glance stays too", await until { model.pages[tab] == nil } && glance != nil && model.session.glances[tab] === glance, [model.pages[tab], model.session.glances[tab]])
+            if let other = model.workspace.spaces.first(where: { $0.profileID != model.workspace.profileID(of: tab) }) { model.move(tab, to: .today(other.id)) }
+            check("but not in another profile", model.workspace.profileID(of: tab) != glance?.profileID && model.session.glances[tab] == nil, model.session.glances[tab])
+            model.closeSelected()
+            model.close(tab)
+        }
+
         model.open("\(origin)/opener")
         _ = await until { model.selectedTab?.title == "Page opener" }
         let opening = model.currentPage
@@ -389,6 +500,27 @@ enum UICheck {
         _ = try? await opening?.evaluate(
             "void Object.assign(document.createElement('a'), { href: '\(site)/linked', target: '_blank' }).click()", asUser: true)
         check("a link to a new tab has none, and changes engine", await until { model.selectedTab?.title == "Page linked" && model.currentPage is WebKitPage }, model.selectedTab)
+
+        // The tab has its title from the page that Chromium began to load.
+        _ = await until { model.currentPage?.title == "Page linked" }
+        // A real one, as WebKit does not believe a script about the keys.
+        if let page = model.currentPage as? WebKitPage, let web = page.view.subviews.first, let window = web.window,
+           let place = try? await page.evaluate("(() => { const box = document.querySelector('a').getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2] })()") as? [Double] {
+            let point = web.convert(NSPoint(x: place[0], y: web.isFlipped ? place[1] : web.bounds.height - place[1]), to: nil)
+            for (type, send) in [(NSEvent.EventType.leftMouseDown, web.mouseDown), (.leftMouseUp, web.mouseUp)] {
+                NSEvent.mouseEvent(with: type, location: point, modifierFlags: .shift, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map(send)
+            }
+        }
+        check("a Shift-click opens a glance from there too", await until { model.glance?.title == "Page next" && model.glance is WebKitPage }, model.glance?.title)
+        // Once the page has the keyboard.
+        if let window = model.currentPage?.view.window {
+            _ = await until { (window.firstResponder as? NSView).flatMap(GlanceView.around) != nil }
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53).map(window.sendEvent)
+        }
+        check("and Esc closes it", await until { model.glance == nil }, model.glance)
+        model.closeGlance()
 
         LittleWindowController.show("\(origin)/little", model: model, inBackground: true)
         let little = LittleWindowController.latest
@@ -584,6 +716,10 @@ enum UICheck {
             guard let page = model.pages[tab.id] else { continue }
             let picture = model.draws(tab.id) ? await page.picture() : nil
             if let picture { layers.append((page.view.convert(page.view.bounds, to: view), NSImage(cgImage: picture, size: page.view.bounds.size))) }
+        }
+        if let glance = view.glance {
+            layers.append((glance.convert(glance.bounds, to: view), drawing(of: glance)))
+            if let picture = await glance.page.picture() { layers.append((glance.page.view.convert(glance.page.view.bounds, to: view), NSImage(cgImage: picture, size: glance.page.view.bounds.size))) }
         }
         layers += view.cardCovers.map { ($0.convert($0.bounds, to: view), drawing(of: $0)) }
         layers += view.overlays.map { ($0.frame, drawing(of: $0)) }

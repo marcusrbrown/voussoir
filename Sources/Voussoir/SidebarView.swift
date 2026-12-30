@@ -45,6 +45,7 @@ struct SidebarView: View {
             SpaceSwitcher(model: model)
         }
         .font(.system(size: 13))
+        .environment(\.showsTips, model.workspace.preferences.showsTips)
     }
 }
 
@@ -58,15 +59,15 @@ private struct Toolbar: View {
             Spacer()
             if !model.isPrivate { ExtensionsButton(model: model) }
             IconButton("sidebar.left", help: model.isSidebarVisible ? "Hide Sidebar (⌘S)" : "Keep Sidebar Open (⌘S)") { model.isSidebarVisible.toggle() }
-            IconButton("arrow.left", help: "Back (⌘[)") { model.currentPage?.goBack() }
-                .disabled(model.currentPage?.canGoBack != true)
-            IconButton("arrow.right", help: "Forward (⌘])") { model.currentPage?.goForward() }
-                .disabled(model.currentPage?.canGoForward != true)
-            if model.currentPage?.isLoading == true {
-                IconButton("xmark", help: "Stop") { model.currentPage?.stop() }
+            IconButton("arrow.left", help: "Back (⌘[)") { model.frontPage?.goBack() }
+                .disabled(model.frontPage?.canGoBack != true)
+            IconButton("arrow.right", help: "Forward (⌘])") { model.frontPage?.goForward() }
+                .disabled(model.frontPage?.canGoForward != true)
+            if model.frontPage?.isLoading == true {
+                IconButton("xmark", help: "Stop") { model.frontPage?.stop() }
             } else {
-                IconButton("arrow.clockwise", help: "Reload (⌘R)") { model.currentPage?.reload() }
-                    .disabled(model.currentPage == nil)
+                IconButton("arrow.clockwise", help: "Reload (⌘R)") { model.frontPage?.reload() }
+                    .disabled(model.frontPage == nil)
             }
         }
         .padding(.horizontal, 8)
@@ -102,7 +103,7 @@ private struct ExtensionsButton: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .disabled(!item.hasAction || !(model.currentPage is ChromiumPage))
+                .disabled(!item.hasAction || !(model.frontPage is ChromiumPage))
             }
             Divider().padding(.vertical, 4)
             Toggle("Block ads with uBlock Origin", isOn: Binding { model.workspace.blocksAds } set: { model.setBlocksAds($0) })
@@ -123,7 +124,7 @@ private struct ExtensionsButton: View {
 
     private func press(_ item: InstalledExtension) {
         isShowing = false
-        guard let page = model.currentPage as? ChromiumPage, let window = page.view.window, let content = window.contentView else { return }
+        guard let page = model.frontPage as? ChromiumPage, let window = page.view.window, let content = window.contentView else { return }
         // SwiftUI's global space starts at the top left of the window's content.
         let anchor = window.convertPoint(toScreen: NSPoint(x: frame.minX, y: content.bounds.height - frame.maxY - 4))
         Task {
@@ -137,17 +138,17 @@ private struct ExtensionsButton: View {
 private struct AddressPill: View {
     let model: BrowserModel
 
-    private var url: URL? { model.currentPage.flatMap { URL(string: $0.url) } }
+    private var url: URL? { model.frontPage.flatMap { URL(string: $0.url) } }
 
     var body: some View {
-        Button { model.commandBar = model.currentPage == nil ? .newTab : .editAddress } label: {
+        Button { model.commandBar = model.frontPage == nil ? .newTab : .editAddress } label: {
             HStack(spacing: 6) {
                 if url?.scheme == "http" {
-                    Image(systemName: "lock.open").foregroundStyle(.orange).help("This page is not encrypted")
+                    Image(systemName: "lock.open").foregroundStyle(.orange).tip("This page is not encrypted")
                 }
-                if model.currentPage is WebKitPage {
+                if model.frontPage is WebKitPage {
                     Image(systemName: "safari").foregroundStyle(.secondary)
-                        .help("This site plays in Safari's engine. It has its own logins, and extensions don't run here.")
+                        .tip("This site plays in Safari's engine. It has its own logins, and extensions don't run here.")
                 }
                 Text(url.map { $0.host()?.replacing(/^www\./, with: "") ?? $0.absoluteString } ?? "Search or enter an address")
                     .foregroundStyle(url == nil ? .secondary : .primary)
@@ -158,7 +159,7 @@ private struct AddressPill: View {
             .frame(height: 34)
             .background(.primary.opacity(0.08), in: .rect(cornerRadius: 9, style: .continuous))
             .overlay(alignment: .bottomLeading) {
-                if let page = model.currentPage, page.isLoading {
+                if let page = model.frontPage, page.isLoading {
                     GeometryReader { box in
                         Capsule().fill(.primary.opacity(0.5))
                             .frame(width: max(box.size.width * page.progress, 12), height: 2)
@@ -193,9 +194,10 @@ private struct FavoritesGrid: View {
                             .primary.opacity(model.workspace.activeSpace.selectedTabID == tab.id ? 0.2 : 0.08),
                             in: .rect(cornerRadius: 10, style: .continuous))
                         .overlay(alignment: .topTrailing) { AgentMark(model: model, tab: tab).font(.caption).padding(5) }
+                        .overlay(alignment: .bottomTrailing) { GlanceMark(model: model, tab: tab).font(.caption).padding(5) }
                 }
                 .buttonStyle(.plain)
-                .help(tab.displayName)
+                .tip(tab)
                 .accessibilityLabel(tab.displayName)
                 .contextMenu { TabMenu(model: model, tab: tab) }
                 .draggable(SidebarItem(id: tab.id))
@@ -280,9 +282,23 @@ private struct AgentMark: View {
 
     var body: some View {
         if let work = model.session.agentWork[tab.id] {
-            Image(systemName: "sparkles").foregroundStyle(.tint).help("\(work.agent) \(work.step)").accessibilityLabel("\(work.agent) \(work.step)")
+            Image(systemName: "sparkles").foregroundStyle(.tint).tip("\(work.agent) \(work.step)").accessibilityLabel("\(work.agent) \(work.step)")
         } else if let agent = model.session.agentMarks[tab.id] {
-            Image(systemName: "sparkles").foregroundStyle(.secondary).help("Used by \(agent)").accessibilityLabel("Used by \(agent)")
+            Image(systemName: "sparkles").foregroundStyle(.secondary).tip("Used by \(agent)").accessibilityLabel("Used by \(agent)")
+        }
+    }
+}
+
+/// Says that a link is open over the tab's page.
+private struct GlanceMark: View {
+    let model: BrowserModel
+    let tab: Tab
+
+    var body: some View {
+        if let glance = model.session.glances[tab.id] {
+            let title = glance.title.isEmpty ? glance.url : glance.title
+            Image(systemName: "rectangle.on.rectangle").foregroundStyle(.secondary)
+                .tip("“\(title)” is open over this page").accessibilityLabel("“\(title)” is open over this page")
         }
     }
 }
@@ -310,8 +326,9 @@ private struct TabRow: View {
                 Text(tab.displayName).lineLimit(1).opacity(isPinned && page == nil ? 0.75 : 1)
             }
             Spacer(minLength: 0)
+            GlanceMark(model: model, tab: tab)
             AgentMark(model: model, tab: tab)
-            if page?.isAudible == true { Image(systemName: "speaker.wave.2").foregroundStyle(.secondary) }
+            if page?.isAudible == true || model.session.glances[tab.id]?.isAudible == true { Image(systemName: "speaker.wave.2").foregroundStyle(.secondary) }
             // A pinned tab that is not loaded has nothing to close.
             if isHovered, !isPinned || page != nil {
                 IconButton(isPinned ? "minus" : "xmark", help: isPinned ? "Unload Tab" : "Close Tab (⌘W)", size: 20) { model.close(tab.id) }
@@ -320,6 +337,7 @@ private struct TabRow: View {
         .modifier(RowStyle(isSelected: model.workspace.activeSpace.selectedTabID == tab.id, isHovered: isHovered, depth: depth))
         .onHover { isHovered = $0 }
         .onTapGesture { model.select(tab.id) }
+        .tip(tab)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .contextMenu { TabMenu(model: model, tab: tab) }
@@ -344,6 +362,7 @@ private struct SplitRow: View {
                     Favicon(model: model, tab: tab, size: 16)
                     Text(tab.displayName).lineLimit(1)
                     Spacer(minLength: 0)
+                    GlanceMark(model: model, tab: tab)
                     AgentMark(model: model, tab: tab)
                 }
                 .padding(.horizontal, 6)
@@ -351,6 +370,7 @@ private struct SplitRow: View {
                 .background(.primary.opacity(tab.id == selected ? 0.14 : 0.05), in: .rect(cornerRadius: 6, style: .continuous))
                 .contentShape(.rect)
                 .onTapGesture { model.select(tab.id) }
+                .tip(tab)
                 .accessibilityAddTraits(.isButton)
                 .contextMenu { TabMenu(model: model, tab: tab) }
             }
@@ -473,7 +493,7 @@ private struct TodayHeader: View {
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
-                    .help("Archive the tabs below, except the one that is open")
+                    .tip("Archive the tabs below, except the one that is open")
             }
         }
         .padding(.horizontal, 8)
@@ -571,7 +591,7 @@ private struct SpaceSwitcher: View {
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .help(space.name)
+                    .tip(space.name)
                     .accessibilityLabel(space.name)
                     .accessibilityAddTraits(isActive ? .isSelected : [])
                     .dropDestination(for: SidebarItem.self) { items, _ in
@@ -739,7 +759,7 @@ struct IconButton: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help(help)
+        .tip(help)
         .accessibilityLabel(help)
     }
 }

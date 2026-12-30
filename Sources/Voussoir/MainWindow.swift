@@ -79,7 +79,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         // The last normal window only hides, and is there again with a click in the Dock.
         guard let window, model.isPrivate || model.session.windows.count > 1 else { return }
         // Its tab stays, and must not take the next window that shows it to full screen.
-        if model.isPageFullscreen { model.currentPage?.leaveFullscreen() }
+        if model.isPageFullscreen { model.frontPage?.leaveFullscreen() }
         // The engine keeps a hidden window attached to ours.
         window.childWindows?.forEach { window.removeChildWindow($0) }
         window.contentView = nil
@@ -136,7 +136,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if let frame = model.frame { window?.setFrame(frame.reachable(on: NSScreen.screens.map(\.visibleFrame)), display: true) }
         (fullScreen, enteredForPage, model.isFullScreen) = (.out, false, false)
         noteFrame()
-        if model.isPageFullscreen { model.currentPage?.leaveFullscreen() }
+        if model.isPageFullscreen { model.frontPage?.leaveFullscreen() }
     }
 }
 
@@ -282,7 +282,7 @@ final class MainView: NSView {
             overlay?.removeFromSuperview()
             overlay = shownBar == nil ? nil : add(CommandBarOverlay(model: model), fills: true)
         }
-        let page = model.isFinding ? model.currentPage : nil
+        let page = model.isFinding ? model.frontPage : nil
         if foundPage !== page {
             foundPage = page
             findBar?.removeFromSuperview()
@@ -293,9 +293,10 @@ final class MainView: NSView {
         needsLayout = true
     }
 
-    var cardCovers: [NSView] { pages.subviews.flatMap(\.subviews).filter { $0 is NSHostingView<CrashCover> || $0 is NSHostingView<AgentBar> } }
+    var cardCovers: [NSView] { pages.subviews.flatMap(\.subviews).filter { $0 is NSHostingView<CrashCover> || $0 is NSHostingView<AgentBar> || $0 is LinkBar.Host } }
 
     var standIns: [CardView] { pages.standIns }
+    var glance: GlanceView? { pages.glance }
 
     /// Whether a click there, in the window's coordinates, is the sidebar's.
     func isSidebar(at point: NSPoint) -> Bool { hitTest(convert(point, to: superview))?.isDescendant(of: sidebar) == true }

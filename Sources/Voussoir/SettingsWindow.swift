@@ -42,6 +42,7 @@ struct SettingsView: View {
                 }
                 SearchPicker(preferences: preferences)
                 Toggle("Block ads with uBlock Origin", isOn: Binding { model.workspace.blocksAds } set: { model.setBlocksAds($0) })
+                Toggle("Show tooltips and link addresses", isOn: preferences.showsTips)
             }
             Section("Today tabs") {
                 Picker("Archive after", selection: preferences.archiveAfterHours) {
@@ -72,6 +73,7 @@ struct SettingsView: View {
             AgentSection(model: model, preferences: preferences)
         }
         .formStyle(.grouped)
+        .environment(\.showsTips, model.workspace.preferences.showsTips)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in isDefault = AppDelegate.isDefaultBrowser }
     }
 }
