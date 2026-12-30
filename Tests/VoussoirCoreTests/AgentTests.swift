@@ -19,7 +19,9 @@ private let meta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07
 
     let listed = try #require(send(&server, #"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{\#(meta)}}"#)?["result"] as? [String: Any])
     let tools = try #require(listed["tools"] as? [[String: Any]])
-    #expect(tools.compactMap { $0["name"] as? String } == ["list_tabs", "open_tab", "read_tab", "show_tab", "close_tab"])
+    #expect(tools.compactMap { $0["name"] as? String } == ["list_tabs", "open_tab", "read_tab", "show_tab", "close_tab", "inspect_tab", "screenshot_tab", "click_tab", "type_in_tab", "press_key"])
+    let keys = tools.last.flatMap { $0["inputSchema"] as? [String: Any] }.flatMap { $0["properties"] as? [String: Any] }.flatMap { $0["key"] as? [String: Any] }
+    #expect(keys?["enum"] as? [String] == AgentKey.allCases.map(\.rawValue))
 
     let old = send(&server, #"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01"}}}"#)?["error"] as? [String: Any]
     #expect(old?["code"] as? Int == -32022)
@@ -37,7 +39,7 @@ private let meta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07
     #expect(opened["protocolVersion"] as? String == "2025-06-18")
     #expect(send(&server, #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
     let listed = send(&server, #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)?["result"] as? [String: Any]
-    #expect((listed?["tools"] as? [Any])?.count == 5 && listed?["resultType"] == nil)
+    #expect((listed?["tools"] as? [Any])?.count == 10 && listed?["resultType"] == nil)
     #expect(send(&server, #"{"jsonrpc":"2.0","id":3,"method":"ping"}"#)?["result"] != nil)
 
     guard case .call(let id, let call, let finish) = server.step(Data(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_tabs","arguments":{"query":"pr"}}}"#.utf8)) else {
@@ -95,7 +97,58 @@ private let meta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07
     #expect(try workspace.agentSpace(named: "WORK").id == work.id)
 }
 
+@Test func actionsSayWhatTheyActOn() throws {
+    let id = UUID()
+    func parsed(_ tool: String, _ arguments: [String: Any]) throws -> AgentRequest { try AgentRequest(tool: tool, arguments: arguments.merging(["id": id.uuidString]) { $1 }) }
+    #expect(try parsed("click_tab", ["element": "ab-3"]) == .click(id, .element("ab-3")))
+    #expect(try parsed("click_tab", ["x": 3, "y": 4.5]) == .click(id, .point(x: 3, y: 4.5)))
+    #expect(try parsed("type_in_tab", ["text": "a", "submit": true]) == .type(id, text: "a", into: nil, appends: false, submits: true))
+    #expect(try parsed("press_key", ["key": "Shift+Tab"]) == .press(id, .backTab))
+    for (tool, arguments) in [("click_tab", ["x": 3]), ("click_tab", ["x": -1, "y": 2]), ("click_tab", [:]), ("press_key", ["key": "F1"]), ("type_in_tab", ["text": 42]), ("type_in_tab", [:])] as [(String, [String: Any])] {
+        #expect(throws: AgentProblem.self) { try parsed(tool, arguments) }
+    }
+    #expect(try parsed("press_key", ["key": "Enter"]).acts && !parsed("screenshot_tab", [:]).acts && !parsed("inspect_tab", [:]).acts)
+}
+
+@Test func aPictureGoesBeforeItsText() throws {
+    var server = MCPServer(version: "1")
+    guard case .call(_, _, let finish) = server.step(Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{\#(meta),"name":"screenshot_tab","arguments":{"id":"\#(UUID())"}}}"#.utf8)) else {
+        Issue.record("no call")
+        return
+    }
+    let content = (object(finish(AgentReply("800 x 600", image: Data([1, 2, 3]))))["result"] as? [String: Any])?["content"] as? [[String: Any]]
+    #expect(content?.map { $0["type"] as? String } == ["image", "text"] && content?.first?["data"] as? String == "AQID")
+}
+
+@Test func anOutlineHasWhatCanBeUsed() throws {
+    func node(_ id: Int, _ role: String, _ name: String = "", parent: Int? = 1, children: [Int] = [], value: String? = nil, _ properties: [String: Any] = [:]) -> [String: Any] {
+        var node: [String: Any] = ["nodeId": "\(id)", "backendDOMNodeId": id * 10, "role": ["value": role], "name": ["value": name], "childIds": children.map(String.init)]
+        node["parentId"] = parent.map(String.init)
+        node["value"] = value.map { ["value": $0] }
+        node["properties"] = properties.map { ["name": $0, "value": ["value": $1]] }
+        return node
+    }
+    // Chromium answers level by level.
+    let outline = AgentOutline(tree: [
+        node(1, "RootWebArea", "Page", parent: nil, children: [2, 3, 6, 7, 8, 9], ["focusable": true]),
+        node(2, "heading", "Sign  in\n now"), node(3, "generic", children: [4, 5]), node(6, "combobox", "Color", children: [10], value: "Red", ["focusable": true, "expanded": false]),
+        node(7, "textbox", "Password", value: "•••", ["focusable": true, "required": true]), node(8, "paragraph", "Text"), node(9, "generic", "Card", ["focusable": 1]),
+        node(4, "button", "Go", parent: 3, ["focusable": true]), node(5, "checkbox", "Agree", parent: 3, ["checked": "false"]),
+        node(10, "MenuListPopup", parent: 6, children: [11, 12]), node(11, "option", "Red", parent: 10), node(12, "option", "Green", parent: 10),
+    ])
+    #expect(outline.text(document: "d", query: nil, offset: 0) == """
+        # Sign in now
+        [d-40] button "Go"
+        [d-50] checkbox "Agree": not checked
+        [d-60] combobox "Color": "Red", closed, options: Red, Green
+        [d-70] textbox "Password": filled in, required
+        [d-90] generic "Card"
+        """)
+    #expect(outline.text(document: "d", query: "BUTTON", offset: 0) == "[d-40] button \"Go\"")
+    #expect(outline.text(document: "d", query: nil, offset: 1, limit: 1) == "[d-40] button \"Go\"\n4 more. Go on with offset 2.")
+}
+
 @Test func savedFilesFromBeforeAgentsKeepThemOut() throws {
     let old = try JSONDecoder().decode(Preferences.self, from: Data(#"{"searchTemplate":"https://a.example/%s"}"#.utf8))
-    #expect(!old.allowsAgents && old.profilesHiddenFromAgents.isEmpty)
+    #expect(!old.agentsMayAct && !old.allowsAgents && old.profilesHiddenFromAgents.isEmpty)
 }

@@ -156,6 +156,7 @@ enum Menus {
             .separator(),
             command("Pin or Unpin Tab", "d") { model.selectedTab.map { model.togglePin($0.id) } },
             command("New Folder") { model.addFolder() },
+            command("Stop Agents", ".", [.command, .option], isOn: { main.workspace.preferences.agentsMayAct ? false : nil }) { main.stopAgents() },
             .separator(),
         ] + (1...9).map { number in command("Tab \(number)", "\(number)") { model.selectTab(at: number - 1) } })
         menu("Spaces", [

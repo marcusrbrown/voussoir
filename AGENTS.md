@@ -14,7 +14,7 @@
 - No account, no telemetry.
 - Importers never write to the source browser.
 - A private window's `Session` has no file, and whatever one of its pages opens stays private.
-- Agents get at tabs only through `AgentServer`, and at what `Workspace.agentTab`, `agentSpace` and `agentList` let them see.
+- Agents get at tabs only through `AgentServer`, which asks `checkMayAct` before every step that changes a page, and at what `Workspace.agentTab`, `agentSpace` and `agentList` let them see.
 - Private browsing data never goes into tests, logs, commits or issues.
 - No code from GPL projects such as Nook, Ora, Helium or Rio: this is MIT.
 
@@ -25,7 +25,7 @@ Sources/
   VoussoirCore/   Models, importers, decisions
   Voussoir/       The app; ChromiumPage.swift and WebKitPage.swift are the two kinds of page, Engine.swift starts and stops Chromium,
                   Session.swift ties tabs to pages, BrowserModel.swift is one window's state,
-                  AgentCommand.swift is `Voussoir --mcp`, AgentServer.swift answers it, UICheck.swift and EngineCheck.swift are debug-only checks
+                  AgentCommand.swift is `Voussoir --mcp`, AgentServer.swift answers it, AgentHands.swift works on the page, UICheck.swift and EngineCheck.swift are debug-only checks
   CraEngine/      Vendored engine header
 Tests/            Unit tests for VoussoirCore
 scripts/          Build, test, engine pin; draw-icon.swift draws the icon and docs/images

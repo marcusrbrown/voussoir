@@ -121,7 +121,7 @@ final class ChromiumPage: NSObject, Page {
         return (object["result"] as? [String: Any])?["value"]
     }
 
-    private func devTools(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
+    func devTools(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
         let params = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
         let json: String = try await withCheckedThrowingContinuation { continuation in
             browser.sendDevToolsMethod(method, params: params) { result, error in
