@@ -10,26 +10,37 @@ public enum AgentRequest: Codable, Equatable, Sendable {
 
     public init(tool: String, arguments: [String: Any]) throws(AgentProblem) {
         func text(_ key: String) -> String? { (arguments[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
-        func number(_ key: String, _ standard: Int, _ range: ClosedRange<Int>) throws(AgentProblem) -> Int {
+        func number(_ key: String, _ standard: Int) throws(AgentProblem) -> Int {
             guard let value = arguments[key], !(value is NSNull) else { return standard }
             guard let number = value as? Int else { throw AgentProblem("\(key) has to be a whole number.") }
-            return min(max(number, range.lowerBound), range.upperBound)
+            return number
         }
         func id() throws(AgentProblem) -> Tab.ID {
             guard let id = text("id").flatMap(UUID.init) else { throw AgentProblem("id has to be a tab's id from list_tabs or open_tab.") }
             return id
         }
-        switch tool {
-        case "list_tabs": self = .list(query: text("query"), space: text("space"), offset: try number("offset", 0, 0...Int.max), limit: try number("limit", 50, 1...200))
-        case "open_tab":
-            guard let url = text("url"), let parts = URL(string: url), ["http", "https"].contains(parts.scheme?.lowercased()), parts.host()?.isEmpty == false else {
+        let asked: AgentRequest = switch tool {
+        case "list_tabs": .list(query: text("query"), space: text("space"), offset: try number("offset", 0), limit: try number("limit", 50))
+        case "open_tab": .open(url: text("url") ?? "", space: text("space"))
+        case "read_tab": .read(try id(), offset: try number("offset", 0), length: try number("length", 20000))
+        case "show_tab": .show(try id())
+        case "close_tab": .close(try id())
+        default: throw AgentProblem("There is no tool named \(tool).")
+        }
+        self = try asked.checked()
+    }
+
+    /// With its numbers in range and only a web address. The app asks again, as not every caller has to be `Voussoir --mcp`.
+    public func checked() throws(AgentProblem) -> AgentRequest {
+        switch self {
+        case .list(let query, let space, let offset, let limit): return .list(query: query, space: space, offset: max(offset, 0), limit: min(max(limit, 1), 200))
+        case .read(let id, let offset, let length): return .read(id, offset: max(offset, 0), length: min(max(length, 1), 100_000))
+        case .open(let url, _):
+            guard let parts = URL(string: url), ["http", "https"].contains(parts.scheme?.lowercased()), parts.host()?.isEmpty == false else {
                 throw AgentProblem("url has to be a full http or https address.")
             }
-            self = .open(url: url, space: text("space"))
-        case "read_tab": self = .read(try id(), offset: try number("offset", 0, 0...Int.max), length: try number("length", 20000, 1...100_000))
-        case "show_tab": self = .show(try id())
-        case "close_tab": self = .close(try id())
-        default: throw AgentProblem("There is no tool named \(tool).")
+            return self
+        case .show, .close: return self
         }
     }
 }

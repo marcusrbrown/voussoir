@@ -61,6 +61,8 @@ private let meta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07
     for url in ["file:///etc/passwd", "javascript:alert(1)", "chrome://settings", "example.com", "https://"] {
         #expect(throws: AgentProblem.self) { try AgentRequest(tool: "open_tab", arguments: ["url": url]) }
     }
+    #expect(throws: AgentProblem.self) { try AgentRequest.open(url: "file:///etc/passwd", space: nil).checked() }
+    #expect(try AgentRequest.read(id, offset: -1, length: -1).checked() == .read(id, offset: 0, length: 1))
     #expect(throws: AgentProblem.self) { try AgentRequest(tool: "read_tab", arguments: ["id": "7"]) }
     #expect(throws: AgentProblem.self) { try AgentRequest(tool: "run_script", arguments: [:]) }
 

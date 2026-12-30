@@ -96,6 +96,10 @@ enum AgentCheck {
             let webKit = await agent.call("read_tab", ["id": film.uuidString])
             check("a WebKit page too", webKit.text.contains("This page is film") && model.pages[film] is WebKitPage, webKit)
 
+            _ = try? await model.pages[film]?.evaluate("void (JSON.stringify = () => (document.title = 'caught'))", asUser: true)
+            let apart = await agent.call("read_tab", ["id": film.uuidString])
+            check("whose own scripts have no part in it", apart.text.contains("This page is film") && model.pages[film]?.title == "Page film", apart)
+
             try? await Task.sleep(for: .milliseconds(300))
             await UICheck.snapshot(app.windows[0].window!.contentView as! MainView, model: model, to: request.folder.appending(path: "16-agents.png"))
             let shown = await agent.call("show_tab", ["id": id?.uuidString ?? ""])
@@ -129,12 +133,21 @@ enum AgentCheck {
             try? await Task.sleep(for: .seconds(1))
             check("but not one the user went to", model.pages[seen] != nil, nil)
             AgentServer.visitLength = .seconds(60)
-            async let slow = agent.call("read_tab", ["id": model.workspace.tab(left)!.id.uuidString])
+            let late = model.openBehind("\(request.origin)/late", in: model.workspace.spaces[0].id)
+            async let reading = agent.call("read_tab", ["id": late.uuidString])
+            check("a slow page starts to load", await UICheck.until { model.pages[late]?.isLoading == true }, nil)
             allow { $0.allowsAgents = false }
-            let late = await slow
-            check("a page is not handed over once agents are off", late.isError, late)
+            let withheld = await reading
+            check("and is not handed over once agents are off", withheld.isError && withheld.text.contains("turned agents off"), withheld)
             allow { $0.allowsAgents = true }
             _ = await UICheck.until { FileManager.default.fileExists(atPath: app.paths.agentSocket.path) }
+
+            // A caller that is not our command.
+            let socket = app.paths.agentSocket
+            func ask(_ request: AgentRequest) async -> AgentReply { await Task.detached { AgentSocket.ask(AgentCall(client: "x", request: request), at: socket) }.value }
+            let below = await ask(.list(query: nil, space: nil, offset: -5, limit: -5)), local = await ask(.open(url: "file:///etc/passwd", space: nil))
+            let sound = await ask(.list(query: nil, space: nil, offset: 0, limit: 5))
+            check("a request that skipped our command is checked too", !below.isError && local.isError && !sound.isError, [below, local, sound])
 
             // What it must not see.
             app.openPrivateWindow("\(request.origin)/secret", inBackground: true)

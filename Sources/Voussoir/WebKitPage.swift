@@ -173,9 +173,10 @@ final class WebKitPage: NSObject, Page {
 
     func stopFinding() { findResult = nil }
 
-    /// WebKit always runs this as if the user had asked for it.
+    /// WebKit always runs this as if the user had asked for it. What the user has not asked for stays out of reach of the
+    /// page's own scripts, which could use that.
     func evaluate(_ expression: String, asUser: Bool) async throws -> Any? {
-        try await web?.callAsyncJavaScript("return await (\(expression))", contentWorld: .page)
+        try await web?.callAsyncJavaScript("return await (\(expression))", contentWorld: asUser ? .page : .defaultClient)
     }
 
     /// A file of up to a megabyte.

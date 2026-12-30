@@ -9,6 +9,9 @@ final class VoussoirApplication: CraApplication {}
 
 /// Chromium's start and stop. The engine owns the run loop from `run` until the app quits.
 enum Engine {
+    /// How many pages Chromium still has.
+    static var pageCount: Int { CraEngineRuntime.liveBrowserCount() }
+
     /// Starts Chromium and blocks until quit. `onReady` runs once pages can be made.
     /// Returns false when Chromium did not start, which includes another running copy holding the same data folder.
     /// `extensions` are unpacked extension folders to load in every profile.

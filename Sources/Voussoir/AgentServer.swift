@@ -45,7 +45,7 @@ final class AgentServer {
     // MARK: Answers
 
     private func answer(_ call: AgentCall) async -> AgentReply {
-        do throws(AgentProblem) { return AgentReply(try await perform(call.request, for: call.client)) } catch { return AgentReply(error) }
+        do throws(AgentProblem) { return AgentReply(try await perform(try call.request.checked(), for: call.client)) } catch { return AgentReply(error) }
     }
 
     private func perform(_ request: AgentRequest, for client: String) async throws(AgentProblem) -> String {
@@ -193,7 +193,10 @@ enum AgentSocket {
             guard connection >= 0 else { return }
             // Beside the others, so a slow one holds up nobody.
             DispatchQueue.global().async {
-                guard let line = readLine(from: connection) else { return _ = close(connection) }
+                // The request is there at once, or this is no caller of ours.
+                var wait = timeval(tv_sec: 5, tv_usec: 0)
+                setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+                guard let line = readLine(from: connection, limit: 1 << 20) else { return _ = close(connection) }
                 guard let call = try? JSONDecoder().decode(AgentCall.self, from: line) else {
                     return write(AgentReply(AgentProblem("Voussoir was updated. Start the agent again.")), to: connection)
                 }
@@ -233,7 +236,7 @@ enum AgentSocket {
         try? FileHandle(fileDescriptor: connection, closeOnDealloc: false).write(contentsOf: data + Data("\n".utf8))
     }
 
-    nonisolated static func readLine(from connection: Int32) -> Data? {
+    nonisolated static func readLine(from connection: Int32, limit: Int = .max) -> Data? {
         var line = Data()
         var buffer = [UInt8](repeating: 0, count: 1 << 16)
         while true {
@@ -241,6 +244,7 @@ enum AgentSocket {
             guard count > 0 else { return nil }
             line.append(contentsOf: buffer[..<count])
             if line.last == 10 { return line.dropLast() }
+            if line.count > limit { return nil }
         }
     }
 }
