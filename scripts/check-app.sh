@@ -15,6 +15,7 @@ APP=
 cleanup() {
   local status=$?
   [ -z "$APP" ] || kill "$APP" 2>/dev/null || true
+  pkill -f "$WORK/neighbor" 2>/dev/null || true
   kill "$SERVER" 2>/dev/null || true
   wait "$SERVER" 2>/dev/null || true
   rm -rf "$WORK"
@@ -24,7 +25,7 @@ trap cleanup EXIT
 until [ -s "$WORK/port" ]; do sleep 0.1; done
 ORIGIN="http://127.0.0.1:$(cat "$WORK/port")"
 
-# check <engine|ui|downloads|private|windows|windows-again|full-screen|full-screen-again|agents|agents-acting|login-source|logins|blocker|streaming> [data]: the app must report no failures, quit by itself and exit 0. `data` names the profile, for one that an earlier check left.
+# check <engine|ui|downloads|private|windows|windows-again|full-screen|full-screen-again|window-order|window-order-again|agents|agents-acting|login-source|logins|blocker|streaming> [data]: the app must report no failures, quit by itself and exit 0. `data` names the profile, for one that an earlier check left.
 check() {
   run_check "$@" && return
   # The engine ends itself with an error when it takes over ten seconds to quit, which it does now and then on GitHub's
@@ -88,6 +89,6 @@ echo "PASS stops when it can't prepare the logins"
 for option; do
   case "$option" in
     --network) check blocker; check streaming ;;
-    --full-screen) swiftc -swift-version 6 -default-isolation MainActor -o "$WORK/neighbor" scripts/neighbor.swift; check full-screen; check full-screen-again full-screen; check full-screen-again full-screen ;;
+    --full-screen) swiftc -swift-version 6 -default-isolation MainActor -o "$WORK/neighbor" scripts/neighbor.swift; check full-screen; check full-screen-again full-screen; check full-screen-again full-screen; check window-order; check window-order-again window-order ;;
   esac
 done

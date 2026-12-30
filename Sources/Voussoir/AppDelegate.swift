@@ -136,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let last = main
         for (controller, view) in zip(windows, views) {
             if let place = view.place { controller.returnToPlace(place) }
+            controller.oldPlace = view.spacePlace
         }
         if inBackground {
             windows.forEach { $0.window?.orderBack(nil) }
@@ -152,6 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // One without a record of its place. One after another, as macOS refuses a second while it moves the first.
                     for controller in fullScreen where !controller.isInFullScreen { await controller.enterFullScreen() }
                     if let last { await bringForward(last, of: opened, since: input) }
+                    for controller in opened { controller.rowAtLaunch = controller.window.flatMap(Spaces.place)?.row }
                 }
             }
         }
@@ -178,6 +180,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             steady = 0
             window.makeKeyAndOrderFront(nil)
         }
+    }
+
+    /// The displays where full screen windows are not in the places they had before the last restart, and the order that puts them there.
+    private var oldOrders: [(display: Spaces.Display, names: [String])] {
+        Spaces.displays.compactMap { display in
+            let moved = windows.compactMap { controller -> (old: SpacePlace, now: String)? in
+                guard controller.isInFullScreen, let window = controller.window, let old = controller.oldPlace, let id = Spaces.id(of: window) else { return nil }
+                return display.spaces.first { $0.id == id }.map { (old, $0.name) }
+            }
+            let names = SpaceOrder.restored(display.names, windows: moved)
+            return names == display.names ? nil : (display, names)
+        }
+    }
+
+    var canRestoreOrder: Bool { Spaces.canArrange && !oldOrders.isEmpty }
+    func restoreOrder() {
+        Spaces.arrange(oldOrders)
+        for controller in windows { controller.oldPlace = nil }
     }
 
     func showMainWindow() { mainWindow?.makeKeyAndOrderFront(nil) }

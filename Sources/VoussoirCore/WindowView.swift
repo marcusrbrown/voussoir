@@ -11,6 +11,8 @@ public struct WindowView: Codable, Equatable, Sendable {
     public var isSidebarVisible = true
     /// macOS's own record of the window's desktop or full screen space. Only in the saved file.
     public var place: Data?
+    /// Of a full screen window. Only in the saved file, too.
+    public var spacePlace: SpacePlace?
 
     /// How `workspace` is shown now.
     public init(_ workspace: Workspace) {
