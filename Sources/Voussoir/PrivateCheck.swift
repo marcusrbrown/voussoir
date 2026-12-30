@@ -82,7 +82,7 @@ enum PrivateCheck {
             bringForward(app.privateWindows[1].window)
             bringForward(tools)
             check("or on a private one, even behind its developer tools", app.frontModel === second, nil)
-            LittleWindowController.show("\(request.origin)/little", model: main)
+            LittleWindowController.show("\(request.origin)/little", model: main, inBackground: true)
             bringForward(LittleWindowController.latest?.window)
             check("until a little window is in front", app.frontModel === main, nil)
             LittleWindowController.latest?.close()

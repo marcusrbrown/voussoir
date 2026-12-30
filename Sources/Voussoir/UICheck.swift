@@ -184,11 +184,21 @@ enum UICheck {
             await picture("7-second-space-light")
 
             check("other links are left for a little window", !model.route("\(origin)/other"))
-            LittleWindowController.show("\(origin)/other", model: model)
+            LittleWindowController.show("\(origin)/other", model: model, inBackground: true)
             let little = LittleWindowController.latest
-            check("which paints", await painted(little?.currentPage))
-            let kept = little?.currentPage
             let littleWindow = little?.window
+            check("which paints", await painted(little?.currentPage))
+            if let content = littleWindow?.contentView {
+                content.layoutSubtreeIfNeeded()
+                let drawn = drawing(of: content)
+                save(NSImage(size: drawn.size, flipped: false) { rect in
+                    content.effectiveAppearance.performAsCurrentDrawingAppearance { NSColor.windowBackgroundColor.setFill() }
+                    rect.fill()
+                    drawn.draw(in: rect)
+                    return true
+                }, to: folder.appending(path: "20-little-window.png"))
+            }
+            let kept = little?.currentPage
             // It belongs to Home's profile, and still does after a switch to a space with another one.
             model.show(model.workspace.spaces[0].id)
             little?.adopt()
@@ -206,7 +216,9 @@ enum UICheck {
             check("an extension's script runs in pages", ran == "ran", ran)
             let button = model.extensions.installed["Profile 1"]?.first { $0.name == "Check" }
             check("the extension is listed with its button", button?.hasAction == true, model.extensions.installed)
-            if let button, let page = model.currentPage as? ChromiumPage {
+            if ProcessInfo.processInfo.environment["CI"] == nil {
+                print("SKIP its button: the popup would bring the app to the front, over whatever the user is doing")
+            } else if let button, let page = model.currentPage as? ChromiumPage {
                 let anchor = app.mainWindow!.convertPoint(toScreen: NSPoint(x: 100, y: 700))
                 do { try await model.extensions.press(button.id, on: page, anchor: anchor) } catch { check("its button works", false, error) }
                 var opened: String?
@@ -378,7 +390,7 @@ enum UICheck {
             "void Object.assign(document.createElement('a'), { href: '\(site)/linked', target: '_blank' }).click()", asUser: true)
         check("a link to a new tab has none, and changes engine", await until { model.selectedTab?.title == "Page linked" && model.currentPage is WebKitPage }, model.selectedTab)
 
-        LittleWindowController.show("\(origin)/little", model: model)
+        LittleWindowController.show("\(origin)/little", model: model, inBackground: true)
         let little = LittleWindowController.latest
         _ = await until { little?.currentPage.title == "Page little" }
         _ = try? await little?.currentPage.evaluate("void (location.href = '\(site)/moved')")

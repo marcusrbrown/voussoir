@@ -41,7 +41,7 @@ run_check() {
   local name="$1" data="${2:-$1}" status=0
   # The windows stay behind others, where Chromium would stop drawing.
   VOUSSOIR_DATA_DIR="$WORK/$data" VOUSSOIR_CHECK="$name" VOUSSOIR_CHECK_ORIGIN="$ORIGIN" VOUSSOIR_CHECK_FOLDER="$PWD/$OUT" \
-    VOUSSOIR_CHECK_SOURCE="$WORK/login-source" \
+    VOUSSOIR_CHECK_SOURCE="$WORK/login-source" VOUSSOIR_CHECK_NEIGHBOR="$WORK/neighbor" \
     build/Voussoir.app/Contents/MacOS/Voussoir \
     --disable-backgrounding-occluded-windows --disable-renderer-backgrounding > "$OUT/$name.out" 2> "$OUT/$name.err" &
   APP=$!
@@ -88,6 +88,6 @@ echo "PASS stops when it can't prepare the logins"
 for option; do
   case "$option" in
     --network) check blocker; check streaming ;;
-    --full-screen) check full-screen; check full-screen-again full-screen; check full-screen-again full-screen ;;
+    --full-screen) swiftc -swift-version 6 -default-isolation MainActor -o "$WORK/neighbor" scripts/neighbor.swift; check full-screen; check full-screen-again full-screen; check full-screen-again full-screen ;;
   esac
 done

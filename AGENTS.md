@@ -51,7 +51,7 @@ open build/Voussoir.app
 
 - `scripts/build-app.sh debug`
 - `scripts/test.sh`
-- `scripts/check-app.sh` drives the built debug app on a throwaway profile, behind other windows, and leaves pictures in `build/check`. Look at them after a UI change. The app draws them itself: never use `screencapture`, which asks the user for permission.
+- `scripts/check-app.sh` drives the built debug app on a throwaway profile, behind other windows, and leaves pictures in `build/check`. Look at them after a UI change. The app draws them itself: never use `screencapture`, which asks the user for permission. Nothing in it may take the keyboard from the app in front. With `CI` set, as on GitHub, it also presses an extension's button, which does.
 - `scripts/build-app.sh` signs with this Mac's Apple Development certificate when there is one, and only such a build uses the Keychain. An ad hoc build uses Chromium's mock Keychain, which protects nothing: never sign in to real accounts in one.
 - `scripts/check-app.sh --network` also installs the real uBlock Origin and plays a FairPlay test stream; run it for extension and streaming changes. No check signs in to a real service.
 - `scripts/check-app.sh --full-screen` takes over the screen for some seconds: ask first when someone is using the Mac. Run it for changes to windows.
