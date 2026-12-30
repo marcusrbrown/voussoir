@@ -8,6 +8,8 @@ enum Spaces {
         /// From left to right.
         let spaces: [(id: UInt64, name: String)]
         var names: [String] { spaces.map(\.name) }
+        /// Of the space that a window is on, if that is here.
+        func name(of window: NSWindow) -> String? { Spaces.id(of: window).flatMap { id in spaces.first { $0.id == id }?.name } }
     }
 
     private static func symbol<T>(_ name: String, as type: T.Type) -> T? { dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: type) } }
@@ -28,15 +30,6 @@ enum Spaces {
         // 7: on any space, in front or not.
         guard let connection, let found = symbol("CGSCopySpacesForWindows", as: (@convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?).self)?(connection, 7, [window.windowNumber] as CFArray) else { return nil }
         return (found.takeRetainedValue() as? [NSNumber])?.first?.uint64Value
-    }
-
-    /// Where a full screen window is now.
-    static func place(of window: NSWindow) -> SpacePlace? {
-        guard let id = id(of: window) else { return nil }
-        for display in displays {
-            if let space = display.spaces.first(where: { $0.id == id }) { return SpacePlace(name: space.name, row: display.names) }
-        }
-        return nil
     }
 
     static var canArrange: Bool { connection != nil && move != nil }

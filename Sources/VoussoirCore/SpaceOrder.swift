@@ -35,12 +35,14 @@ public enum SpaceOrder {
 
     /// `now` with every window's space where the old one was.
     public static func restored(_ now: [String], windows: [(old: SpacePlace, now: String)]) -> [String] {
-        // Those of one display have the same row.
-        Dictionary(grouping: windows) { $0.old.row }.values.reduce(now) { order, group in
+        // Those of one display were saved with the same row.
+        var rows: [[String]] = []
+        for window in windows where !rows.contains(window.old.row) { rows.append(window.old.row) }
+        return rows.reduce(now) { order, row in
             // Split View puts two windows in one space.
             var new: [String: [String]] = [:], own: Set<String> = []
-            for window in group where own.insert(window.now).inserted { new[window.old.name, default: []].append(window.now) }
-            return restored(order, from: group[0].old.row.flatMap { new[$0] ?? [$0] }, own: own)
+            for window in windows where window.old.row == row && own.insert(window.now).inserted { new[window.old.name, default: []].append(window.now) }
+            return restored(order, from: row.flatMap { new[$0] ?? [$0] }, own: own)
         }
     }
 }

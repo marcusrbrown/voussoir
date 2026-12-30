@@ -330,16 +330,24 @@ enum WindowCheck {
             app.openNewWindow()
             _ = await UICheck.until(seconds: 20) { Set(Spaces.row(of: app.windows)).isSuperset(of: ["0", "1"]) }
             try? await Task.sleep(for: .seconds(2))
+            var row: [String] { Spaces.row(of: app.windows) }
+            // Another desktop or display makes for another row. Nothing is moved there.
+            guard Spaces.displays.count == 1, row.count == 4, let display = Spaces.displays.first, let one = row.firstIndex(of: "0"), let two = row.firstIndex(of: "1") else {
+                let isMachine = ProcessInfo.processInfo.environment["CI"] != nil
+                print("\(isMachine ? "FAIL" : "SKIP") the order of windows: it takes one display with one desktop: \(row)")
+                print("DONE failures=\(isMachine ? 1 : 0)")
+                return NSApp.terminate(nil)
+            }
             // Where macOS put them differs. The user drags them there in Mission Control.
-            let wanted = ["-", "0", "-", "1"], row = Spaces.row(of: app.windows)
-            if row != wanted, let display = Spaces.displays.first, let one = row.firstIndex(of: "0"), let two = row.firstIndex(of: "1") {
+            let wanted = ["-", "0", "-", "1"]
+            if row != wanted {
                 var others = display.names.enumerated().filter { ![one, two].contains($0.offset) }.map(\.element)
                 others.insert(display.names[one], at: 1)
                 Spaces.arrange([(display, others + [display.names[two]])])
                 try? await Task.sleep(for: .seconds(6))
             }
-            let isThere = Spaces.row(of: app.windows) == wanted
-            print("\(isThere ? "PASS" : "FAIL") another app's window is between two of ours: \(Spaces.row(of: app.windows))")
+            let isThere = row == wanted
+            print("\(isThere ? "PASS" : "FAIL") another app's window is between two of ours: \(row)")
             save(app, for: request)
             print("DONE failures=\(isThere ? 0 : 1)")
             NSApp.terminate(nil)
@@ -356,13 +364,20 @@ enum WindowCheck {
                 print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "nil")")")
             }
             let old = (try? JSONDecoder().decode(FullScreenState.self, from: Data(contentsOf: file(request))))?.row ?? []
+            guard old.count == 4 else {
+                print("SKIP the order of windows: there is none to go back to")
+                print("DONE failures=0")
+                return NSApp.terminate(nil)
+            }
             var row: [String] { Spaces.row(of: app.windows) }
-            _ = await UICheck.until(seconds: 20) { app.windows.allSatisfy { $0.rowAtLaunch != nil } }
+            _ = await UICheck.until(seconds: 20) { app.rowsAtLaunch != nil }
             // Now and then macOS gets it right by itself.
             let isRight = row == old
             if isRight { print("SKIP moving them back: macOS has put them there") }
             check("the command is there when they are not where they were", app.windows.count == 2 && old.count == 4 && app.canRestoreOrder == !isRight, "\(row) \(old)")
-            check("another restart would still know where", app.windows.allSatisfy { $0.oldPlace != nil && $0.model.savedView.spacePlace == $0.oldPlace }, app.windows.map { $0.model.savedView.spacePlace })
+            let names = app.windows.map { controller in Spaces.displays.lazy.compactMap { $0.name(of: controller.window!) }.first }
+            let saved = app.windows.map { $0.model.savedView.spacePlace?.row.map { name in names.firstIndex(of: name).map(String.init) ?? "-" } }
+            check("another restart would still know where", saved == [old, old], saved)
             let dock = Spaces.dock
             app.restoreOrder()
             if !isRight { check("the Dock restarts", await UICheck.until(seconds: 20) { Spaces.dock != nil && Spaces.dock != dock }, dock) }

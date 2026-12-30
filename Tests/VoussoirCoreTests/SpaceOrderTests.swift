@@ -28,6 +28,19 @@ import Testing
         #expect(SpaceOrder.restored(["desk", "x"], windows: []) == ["desk", "x"])
     }
 
+    /// A window opened after a restart is saved in the same row as the ones from before it.
+    @Test func anotherRestartKeepsTheOrder() {
+        // B is new. A is still where macOS put it.
+        let saved = SpaceOrder.restored(["desk", "x", "A1", "B1"], windows: [(old: SpacePlace(name: "A", row: ["desk", "A", "x"]), now: "A1")])
+        #expect(saved == ["desk", "A1", "x", "B1"])
+        let a = (old: SpacePlace(name: "A1", row: saved), now: "A2"), b = (old: SpacePlace(name: "B1", row: saved), now: "B2")
+        for windows in [[a, b], [b, a]] {
+            for now in [["desk", "x", "A2", "B2"], ["desk", "x", "B2", "A2"], ["desk", "A2", "x", "B2"]] {
+                #expect(SpaceOrder.restored(now, windows: windows) == ["desk", "A2", "x", "B2"])
+            }
+        }
+    }
+
     @Test func splitViewHoldsTwoWindowsInOneSpace() {
         let row = ["desk", "A", "x", "B"]
         // Put together since.
