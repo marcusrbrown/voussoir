@@ -77,6 +77,7 @@ extension ChromiumPage {
     }
 
     private func click(_ element: Element, check: Check) async throws {
+        try check()
         do { _ = try await devTools("DOM.scrollIntoViewIfNeeded", ["backendNodeId": element.node]) } catch { throw AgentProblem("\(element.name) is not visible on the page.") }
         var point = try await place(of: element)
         // The pointer can move the element, or bring up something that covers it.
@@ -116,31 +117,36 @@ extension ChromiumPage {
             try check()
             do { _ = try await devTools("DOM.focus", ["backendNodeId": element.node]) } catch { try await click(element, check: check) }
         }
-        let takesText: Bool?
-        if let id {
-            // A disabled field leaves the focus where it was, in another one.
-            takesText = try await call("""
-                function () {
-                  \(Self.focused)
-                  if (!takesText || field.isContentEditable && field.contains(this)) return takesText
-                  for (let node = field; node; node = node.parentNode ?? node.host) if (node === this) return true
-                  return false
-                }
-                """, on: try await element(id).node, with: "") as? Bool
-        } else {
-            takesText = try await evaluate("(function () { \(Self.focused); return takesText }).call(document)", asUser: false) as? Bool
-        }
-        guard takesText == true else { throw AgentProblem("\(id == nil ? "Nothing that takes text has the focus" : "\(name) takes no text").") }
+        guard try await hasFocus(id) else { throw AgentProblem("\(id == nil ? "Nothing that takes text has the focus" : "\(name) takes no text").") }
         // As ⌘A or ⌘↓ would, for whatever kind of field it is.
         try await key("", 0, command: appends ? "moveToEndOfDocument" : "selectAll", check: check)
+        // The page hears every key, and can go to another field on one.
+        guard try await hasFocus(id) else { throw AgentProblem("The page has moved the focus away from \(name). Nothing was typed.") }
         if text.isEmpty, !appends {
             try await press(.backspace, check: check)
         } else {
             try check()
             _ = try await devTools("Input.insertText", ["text": text])
         }
-        if submits { try await press(.enter, check: check) }
+        if submits {
+            guard try await hasFocus(id) else { throw AgentProblem("\(name) is filled in, but the page has moved the focus away from it. Enter was not pressed.") }
+            try await press(.enter, check: check)
+        }
         return name
+    }
+
+    /// Whether the element, or anything at all without one, has the focus and takes text.
+    private func hasFocus(_ id: String?) async throws -> Bool {
+        guard let id else { return try await evaluate("(function () { \(Self.focused); return takesText }).call(document)", asUser: false) as? Bool == true }
+        // A disabled field leaves the focus where it was, in another one.
+        return try await call("""
+            function () {
+              \(Self.focused)
+              if (!takesText || field.isContentEditable && field.contains(this)) return takesText
+              for (let node = field; node; node = node.parentNode ?? node.host) if (node === this) return true
+              return false
+            }
+            """, on: try await element(id).node, with: "") as? Bool == true
     }
 
     func press(_ key: AgentKey, check: Check) async throws {

@@ -334,6 +334,24 @@ enum AgentCheck {
             let trap = await opened("form")
             _ = await agent.call("inspect_tab", ["id": trap])
             _ = try? await page(trap)?.evaluate("""
+                document.addEventListener('visibilitychange', () => { window.wasSeen = true })
+                setTimeout(() => { const end = Date.now() + 1500; while (Date.now() < end) {} })
+                """, asUser: false)
+            async let waiting = agent.call("press_key", ["id": trap, "key": "End"])
+            try? await Task.sleep(for: .milliseconds(500))
+            model.stopAgents()
+            let early = await waiting
+            let wasSeen = try? await page(trap)?.evaluate("window.wasSeen === true", asUser: false) as? Bool
+            check("Stop while a page loads leaves it alone", early.isError && wasSeen == false && session.agentWork[UUID(uuidString: trap)!] == nil, "\(early) \(wasSeen as Any)")
+            allow { $0.agentsMayAct = true }
+            _ = try? await page(trap)?.evaluate("""
+                void document.querySelector('input').addEventListener('keydown', () => document.querySelector('textarea').focus())
+                """, asUser: false)
+            let moved = await agent.call("type_in_tab", ["id": trap, "text": "wrong field", "element": element("Your name", in: agent.call("inspect_tab", ["id": trap]).text), "submit": true])
+            let notes = try? await page(trap)?.evaluate("document.querySelector('textarea').value", asUser: false) as? String
+            check("a page that moves the focus gets no text in the other field", await log(trap).isEmpty && moved.isError && notes == "old", "\(moved) \(notes as Any)")
+
+            _ = try? await page(trap)?.evaluate("""
                 void document.body.insertAdjacentHTML('afterbegin', `<button onmouseenter="over.hidden = false" onclick="note('trapped')">Trap</button><a href="/late">slow</a>
                   <div id=over hidden role=dialog aria-label=Surprise style="position: fixed; inset: 0" onclick="note('trapped')"></div>`)
                 """, asUser: false)

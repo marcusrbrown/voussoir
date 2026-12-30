@@ -162,25 +162,28 @@ final class AgentServer {
         try checkMayAct()
         let before = session.current.workspace.allTabIDs
         defer { leaveLater(id) }
-        let step = try await use(id, for: client) { [self] page, check in
+        let step = try await use(id, for: client) { [self] page, isThere in
+            @MainActor func check() throws {
+                try checkMayAct()
+                try isThere()
+            }
+            // The page can have taken a while to load.
+            try check()
             // What it fills in would go with the page.
             visits.removeValue(forKey: id)?.cancel()
             // First, so that Stop finds the page from here on.
             leaveLater(id)
             do {
                 try await page.startWork()
-                try checkMayAct()
+                try check()
             } catch {
                 leave(id)
                 throw error
             }
             session.agentWork[id] = AgentWork(agent: client, step: "is working here")
-            let step = try await work(page) {
-                try self.checkMayAct()
-                try check()
-            }
+            let step = try await work(page) { try check() }
             // Not after Stop, or when a dialog held it until long after the answer.
-            if (try? checkMayAct()) != nil, (try? check()) != nil { session.agentWork[id] = AgentWork(agent: client, step: step) }
+            if (try? check()) != nil { session.agentWork[id] = AgentWork(agent: client, step: step) }
             return step
         }
         // Where it led shows a moment later.
