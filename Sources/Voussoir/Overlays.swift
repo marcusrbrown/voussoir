@@ -9,7 +9,7 @@ struct CommandBarOverlay: View {
 
     init(model: BrowserModel) {
         self.model = model
-        _text = State(initialValue: model.commandBar == .editAddress ? model.currentPage?.url ?? "" : "")
+        _text = State(initialValue: model.commandBar == .editAddress ? model.frontPage?.url ?? "" : "")
     }
 
     private var suggestions: [CommandBar.Suggestion] { CommandBar.suggestions(for: text, in: model.workspace) }
@@ -204,6 +204,7 @@ struct FindBar: View {
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.12)))
         .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
         .padding(16)
+        .environment(\.showsTips, model.workspace.preferences.showsTips)
         .onChange(of: text) { page.find(text, isNewSearch: true) }
         .onDisappear { page.stopFinding() }
     }

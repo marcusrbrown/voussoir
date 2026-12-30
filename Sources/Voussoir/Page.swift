@@ -14,6 +14,10 @@ protocol Page: AnyObject, Observable {
     var isFullscreen: Bool { get }
     /// The process that draws the page ended, and nothing is left on screen until it is loaded again.
     var hasCrashed: Bool { get }
+    /// The address of the link under the pointer, or nothing.
+    var hoveredLink: String { get }
+    /// It has left the screen, and the engine does not say that the pointer is no longer on a link.
+    func pointerLeft()
     /// Matches for the current search: which one is highlighted (from 1) and how many there are.
     var findResult: (active: Int, count: Int)? { get }
 
@@ -50,7 +54,11 @@ extension Page {
 
 enum PageError: Error { case evaluation(String) }
 
-enum LinkWindow { case new, little, privately }
+enum LinkWindow {
+    case new, little, privately
+    /// Over the page itself.
+    case glance
+}
 
 /// What a page needs from the window or tab that holds it.
 protocol PageDelegate: AnyObject {

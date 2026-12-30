@@ -15,6 +15,7 @@ final class ChromiumPage: NSObject, Page {
     private(set) var isAudible = false
     private(set) var isFullscreen = false
     private(set) var hasCrashed = false
+    private(set) var hoveredLink = ""
     private(set) var findResult: (active: Int, count: Int)?
 
     let profileID: String
@@ -103,6 +104,8 @@ final class ChromiumPage: NSObject, Page {
         browser.findText(text, forward: forward, matchCase: false, findNext: !isNewSearch, generation: findSession, quote: false)
     }
 
+    func pointerLeft() { hoveredLink = "" }
+
     func stopFinding() {
         findResult = nil
         browser.stopFinding(false)
@@ -181,6 +184,14 @@ extension ChromiumPage: CraBrowserDelegate {
         delegate?.page(self, opensWindow: url, kind == .incognito || browser.isIncognito ? .privately : kind == .new ? .new : .little)
     }
 
+    /// A Shift-click would open a window of its own.
+    func browser(_ browser: CraBrowser, opensPeekForURL url: String, shiftClick: Bool, newTab: Bool) -> Bool {
+        guard shiftClick else { return false }
+        // From a glance it closes this page, which has to answer first.
+        Task { delegate?.page(self, opensWindow: url, .glance) }
+        return true
+    }
+
     func browser(_ browser: CraBrowser, popupHostForURL url: String, inBackground background: Bool) -> CraBrowser? {
         (delegate?.page(self, popupFor: url, inBackground: background) as? ChromiumPage)?.browser
     }
@@ -244,7 +255,11 @@ extension ChromiumPage: CraBrowserDelegate {
     }
 
     func browser(_ browser: CraBrowser, handleUnhandledKeyEvent event: NSEvent) -> Bool {
-        NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+        if event.isPlainEscape, let glance = GlanceView.around(view) {
+            glance.escape()
+            return true
+        }
+        return NSApp.mainMenu?.performKeyEquivalent(with: event) == true
     }
 
     func browser(
@@ -278,7 +293,7 @@ extension ChromiumPage: CraBrowserDelegate {
         devToolsWindow = nil
     }
 
-    func browser(_ browser: CraBrowser, didChangeStatusMessage message: String) {}
+    func browser(_ browser: CraBrowser, didChangeStatusMessage message: String) { hoveredLink = message }
     func browser(_ browser: CraBrowser, didReportThemeColor hex: String) {}
     func browser(_ browser: CraBrowser, didCreateHostWindow window: NSWindow) {}
     func browser(_ browser: CraBrowser, devToolsPageBounds bounds: NSRect) {}

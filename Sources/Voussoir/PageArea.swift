@@ -6,6 +6,7 @@ import VoussoirCore
 final class PageArea: NSView {
     private let model: BrowserModel
     private var cards: [Tab.ID: CardView] = [:]
+    private(set) var glance: GlanceView?
     private var order: [Tab.ID] = []
     private var split: Split?
     private var dragged: (gap: Int, fractions: [Double])?
@@ -39,7 +40,7 @@ final class PageArea: NSView {
             cards[id] = nil
         }
         for id in order {
-            let card = cards[id] ?? CardView(page: model.pages[id]!, isStandIn: !model.draws(id)) { [weak model] in model?.select(id) }
+            let card = cards[id] ?? CardView(page: model.pages[id]!, isStandIn: !model.draws(id), showsTips: { [weak model] in model?.workspace.preferences.showsTips == true }) { [weak model] in model?.select(id) }
             if cards[id] == nil {
                 cards[id] = card
                 addSubview(card)
@@ -52,6 +53,22 @@ final class PageArea: NSView {
             card.setStyle(rounded: !fills && model.isSidebarVisible, focused: order.count > 1 && id == selected && !fills)
         }
         if order.isEmpty { addSubview(empty) } else { empty.removeFromSuperview() }
+        let over = selected.map(model.draws) == true ? model.glance : nil
+        if glance?.page !== over {
+            glance?.removeFromSuperview()
+            glance = over.map { GlanceView(page: $0, model: model) }
+            if let glance {
+                addSubview(glance)
+                glance.appear()
+                // From the page below. Not from the command bar or the sidebar.
+                if let window, let holder = window.firstResponder, holder === window || (holder as? NSView)?.isDescendant(of: self) == true { model.focusPage() }
+            }
+        } else if let glance, subviews.last !== glance {
+            addSubview(glance, positioned: .above, relativeTo: nil)
+        }
+        glance?.setStyle(rounded: !fills && model.isSidebarVisible)
+        // The one below it is covered.
+        if let glance, let selected { AgentBar.update(model, selected, in: glance.card) }
         needsLayout = true
         // A page that has come here from another window has left the keyboard there.
         if let window, window.isKeyWindow, window.firstResponder === window { model.focusPage() }
@@ -60,6 +77,7 @@ final class PageArea: NSView {
     override func layout() {
         super.layout()
         empty.frame = bounds
+        glance?.frame = bounds
         guard !order.isEmpty else { return }
         if model.isPageFullscreen {
             for id in order { cards[id]?.frame = bounds }
@@ -141,7 +159,7 @@ final class CardView: NSView {
     private let onPress: () -> Void
     private var monitor: Any?
 
-    init(page: Page, isStandIn: Bool, onPress: @escaping () -> Void) {
+    init(page: Page, isStandIn: Bool, showsTips: @escaping () -> Bool, onPress: @escaping () -> Void) {
         self.page = page
         self.isStandIn = isStandIn
         self.onPress = onPress
@@ -153,6 +171,7 @@ final class CardView: NSView {
             page.view.autoresizingMask = [.width, .height]
             page.view.frame = bounds
             addSubview(page.view)
+            LinkBar.follow(page, in: self, isOn: showsTips)
             return
         }
         setAccessibilityElement(true)
@@ -253,7 +272,7 @@ struct AgentBar: View {
             HStack(spacing: 10) {
                 Image(systemName: "sparkles").foregroundStyle(.secondary)
                 Text("\(Text(work.agent).fontWeight(.semibold)) \(work.step)").lineLimit(1).truncationMode(.middle)
-                Button("Stop") { model.stopAgents() }.help("Stop agents from clicking and typing")
+                Button("Stop") { model.stopAgents() }.tip("Stop agents from clicking and typing")
             }
             .padding(.leading, 14)
             .padding([.trailing, .vertical], 8)
@@ -261,6 +280,7 @@ struct AgentBar: View {
             .overlay { Capsule().strokeBorder(.separator) }
             .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
             .accessibilityElement(children: .contain)
+            .environment(\.showsTips, model.workspace.preferences.showsTips)
         }
     }
 }

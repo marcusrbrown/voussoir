@@ -13,6 +13,8 @@ struct AgentWork: Equatable {
 @Observable
 final class Session {
     private(set) var pages: [Tab.ID: Page] = [:]
+    /// Shift-clicked links' pages, each over the page of the tab it is from.
+    private(set) var glances: [Tab.ID: Page] = [:]
     /// The open windows, in the order they were used. The last normal one stays when it is closed, out of sight.
     private(set) var windows: [BrowserModel] = []
 
@@ -84,7 +86,7 @@ final class Session {
     /// The window is gone. Its pages stay loaded, as its tabs are everyone's.
     func remove(_ window: BrowserModel) {
         windows.removeAll { $0 === window }
-        for page in pages.values where page.delegate === window { page.delegate = current }
+        for page in Array(pages.values) + glances.values where page.delegate === window { page.delegate = current }
         reconcile()
         scheduleSave()
     }
@@ -113,6 +115,7 @@ final class Session {
         // The window used last goes last, so it ends up with a page that several show.
         for window in windows {
             for tab in window.visibleTabs {
+                glances[tab.id]?.delegate = window
                 if let page = pages[tab.id] { page.delegate = window }
                 else { pages[tab.id] = makePage(url: tab.url, profileID: workspace.profileID(of: tab.id)!, for: window) }
             }
@@ -140,7 +143,21 @@ final class Session {
 
     func id(of page: Page) -> Tab.ID? { pages.first { $0.value === page }?.key }
 
+    /// The tab whose page has this one over it.
+    func opener(of glance: Page) -> Tab.ID? { glances.first { $0.value === glance }?.key }
+
+    /// Lays a page over a tab's, in place of the one there. Nil takes that away.
+    func setGlance(_ page: Page?, over id: Tab.ID) {
+        guard let old = takeGlance(over: id) else { return glances[id] = page }
+        glances[id] = page
+        old.delegate = nil
+        old.close()
+    }
+
+    func takeGlance(over id: Tab.ID) -> Page? { glances.removeValue(forKey: id) }
+
     func unload(_ id: Tab.ID) {
+        setGlance(nil, over: id)
         guard let page = pages.removeValue(forKey: id) else { return }
         page.delegate = nil
         page.close()

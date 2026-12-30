@@ -178,6 +178,8 @@ enum WindowCheck {
             first.model.isSidebarVisible = false
             await first.enterFullScreen()
             check("a window goes full screen", await settle([true]) && first.model.isFullScreen, fullScreen())
+            // Moves the pointer.
+            if ProcessInfo.processInfo.environment["CI"] != nil { await scroll(over: first, origin: request.origin, check) }
 
             app.openNewWindow()
             check("so is a new one from it", await settle([true, true]) && app.windows[1].model.isFullScreen, fullScreen())
@@ -265,6 +267,48 @@ enum WindowCheck {
             NSApp.terminate(nil)
         }
         UICheck.limit()
+    }
+
+    /// Real scrolling beside a glance and on it, by a mouse wheel and by a trackpad.
+    private static func scroll(over controller: MainWindowController, origin: String, _ check: (String, Bool, Any?) -> Void) async {
+        let model = controller.model, main = controller.window!.contentView as! MainView
+        model.open("\(origin)/links")
+        _ = await UICheck.until { model.currentPage?.title == "Page links" && model.currentPage?.isLoading == false }
+        guard let page = model.currentPage else { return check("a page to scroll", false, nil) }
+        page.delegate?.page(page, opensWindow: "\(origin)/next", .glance)
+        _ = await UICheck.until { model.glance?.title == "Page next" && main.glance != nil }
+        guard let glance = main.glance else { return check("a glance to scroll beside", false, model.glance) }
+        for page in [page, glance.page] { _ = try? await page.evaluate("void (document.body.style.height = '9000px')") }
+        try? await Task.sleep(for: .seconds(1))
+        @MainActor func moved(_ page: Page) async -> Double { (try? await page.evaluate("scrollY") as? Double) ?? -1 }
+        @MainActor func scroll(at point: NSPoint, phased: Bool) async {
+            let place = controller.window!.convertPoint(toScreen: glance.convert(point, to: nil)), top = NSScreen.screens[0].frame.height
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: place.x, y: top - place.y), mouseButton: .left)?.post(tap: .cghidEventTap)
+            try? await Task.sleep(for: .milliseconds(300))
+            for step in 0..<12 {
+                let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: step == 11 ? 0 : -40, wheel2: 0, wheel3: 0)
+                if phased {
+                    event?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                    // Began, changed, ended.
+                    event?.setIntegerValueField(.scrollWheelEventScrollPhase, value: step == 0 ? 1 : step == 11 ? 4 : 2)
+                }
+                event?.post(tap: .cghidEventTap)
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            try? await Task.sleep(for: .milliseconds(700))
+        }
+        for (name, phased) in [("wheel", false), ("trackpad", true)] {
+            await scroll(at: NSPoint(x: 24, y: glance.bounds.midY), phased: phased)
+            let below = await moved(page)
+            check("a \(name) beside a glance does not scroll the page below", below == 0, below)
+            _ = try? await page.evaluate("scrollTo(0, 0)")
+            await scroll(at: NSPoint(x: glance.bounds.midX, y: glance.bounds.midY), phased: phased)
+            let (over, under) = (await moved(glance.page), await moved(page))
+            check("and on it only the glance", over > 0 && under == 0, [over, under])
+            _ = try? await glance.page.evaluate("scrollTo(0, 0)")
+        }
+        model.closeGlance()
+        model.closeSelected()
     }
 
     private struct FullScreenState: Codable { let views: [WindowView], order: [Int] }

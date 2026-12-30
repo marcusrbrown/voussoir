@@ -60,7 +60,7 @@ enum Menus {
         /// For what a private window has no part in.
         var main: BrowserModel { app.model! }
         /// The page the user is looking at: a little window's when that is in front.
-        func page() -> Page? { LittleWindowController.key?.currentPage ?? model.currentPage }
+        func page() -> Page? { LittleWindowController.key?.currentPage ?? model.frontPage }
 
         let bar = NSMenu()
         func menu(_ title: String, _ items: [NSMenuItem]) {
@@ -104,13 +104,14 @@ enum Menus {
             },
             command("Reopen Closed Tab", "t", [.command, .shift]) { model.reopenLast() },
             .separator(),
-            command("Keep Little Window as Tab", "o") { LittleWindowController.key?.adopt() },
+            command("Keep as Tab", "o") { if let little = LittleWindowController.key { little.adopt() } else { model.keepGlance() } },
             command("Close Tab", "w") {
                 guard let window = app.frontWindow else { return }
                 if let key = NSApp.keyWindow, key !== window { return key.performClose(nil) }
                 // Not while the window is closed or minimized.
                 guard window.isVisible else { return }
                 if model.commandBar != nil { return model.commandBar = nil }
+                if model.glance != nil { return model.closeGlance() }
                 if model.isPrivate, model.selectedTab == nil { window.performClose(nil) } else { model.closeSelected() }
             },
             system("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),
@@ -144,8 +145,8 @@ enum Menus {
             command("Zoom Out", "-") { page()?.zoom(by: -1) },
             .separator(),
             command("Use Safari's Engine for This Site", isOn: {
-                // Only for tabs: a little window in front has a page of its own.
-                LittleWindowController.key != nil ? nil : model.currentPage.flatMap { $0.url.hasPrefix("http") ? $0 is WebKitPage : nil }
+                // Only for tabs: a little window or a glance in front has a page of its own.
+                LittleWindowController.key != nil || model.glance != nil ? nil : model.currentPage.flatMap { $0.url.hasPrefix("http") ? $0 is WebKitPage : nil }
             }) { model.switchEngine() },
             command("Developer Tools", "i", [.command, .option]) { page()?.toggleDevTools() },
             system("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
