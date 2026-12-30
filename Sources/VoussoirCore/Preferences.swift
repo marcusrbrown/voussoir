@@ -11,6 +11,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     /// Whether agents on this Mac can use the tabs, and the profiles they never see.
     public var allowsAgents = false
     public var profilesHiddenFromAgents: Set<Profile.ID> = []
+    /// Whether they can also click and type in them.
+    public var agentsMayAct = false
 
     public init() {}
 
@@ -23,6 +25,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         linkSpaceID = try saved.decodeIfPresent(Space.ID.self, forKey: .linkSpaceID)
         allowsAgents = try saved.decodeIfPresent(Bool.self, forKey: .allowsAgents) ?? allowsAgents
         profilesHiddenFromAgents = try saved.decodeIfPresent(Set<Profile.ID>.self, forKey: .profilesHiddenFromAgents) ?? []
+        agentsMayAct = try saved.decodeIfPresent(Bool.self, forKey: .agentsMayAct) ?? agentsMayAct
     }
 
     /// The search engine's name, or its host for one the user typed in.

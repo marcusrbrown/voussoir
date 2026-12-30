@@ -44,7 +44,10 @@ final class PageArea: NSView {
                 cards[id] = card
                 addSubview(card)
             }
-            if !card.isStandIn { CrashCover.update(card.page, in: card) }
+            if !card.isStandIn {
+                CrashCover.update(card.page, in: card)
+                AgentBar.update(model, id, in: card)
+            }
             card.isHidden = fills && id != selected
             card.setStyle(rounded: !fills && model.isSidebarVisible, focused: order.count > 1 && id == selected && !fills)
         }
@@ -224,6 +227,41 @@ struct CrashCover: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// Says on the page what an agent does there, and stops it.
+struct AgentBar: View {
+    let model: BrowserModel
+    let id: Tab.ID
+
+    static func update(_ model: BrowserModel, _ id: Tab.ID, in card: CardView) {
+        let bar = card.subviews.first { $0 is NSHostingView<AgentBar> }
+        guard model.session.agentWork[id] != nil else { return bar?.removeFromSuperview() ?? () }
+        guard bar == nil else { return }
+        let host = NSHostingView(rootView: AgentBar(model: model, id: id))
+        host.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(host, positioned: .above, relativeTo: card.page.view)
+        NSLayoutConstraint.activate([
+            host.centerXAnchor.constraint(equalTo: card.centerXAnchor), host.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
+            host.widthAnchor.constraint(lessThanOrEqualTo: card.widthAnchor, constant: -32),
+        ])
+    }
+
+    var body: some View {
+        if let work = model.session.agentWork[id] {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles").foregroundStyle(.secondary)
+                Text("\(Text(work.agent).fontWeight(.semibold)) \(work.step)").lineLimit(1).truncationMode(.middle)
+                Button("Stop") { model.stopAgents() }.help("Stop agents from clicking and typing")
+            }
+            .padding(.leading, 14)
+            .padding([.trailing, .vertical], 8)
+            .background(.regularMaterial, in: .capsule)
+            .overlay { Capsule().strokeBorder(.separator) }
+            .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
+            .accessibilityElement(children: .contain)
+        }
     }
 }
 

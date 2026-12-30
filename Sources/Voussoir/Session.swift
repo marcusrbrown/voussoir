@@ -3,6 +3,12 @@ import Observation
 import VoussoirCore
 import WebKit
 
+struct AgentWork: Equatable {
+    let agent: String
+    /// The latest, as in: clicked “Save”.
+    let step: String
+}
+
 /// What windows share: the tabs, the live pages behind them, and what is saved. Each private window has one of its own.
 @Observable
 final class Session {
@@ -15,6 +21,8 @@ final class Session {
     let downloads: Downloads
     /// Tabs an agent has opened or read, and its name, until the user goes to them.
     var agentMarks: [Tab.ID: String] = [:]
+    /// What agents are doing on pages right now.
+    var agentWork: [Tab.ID: AgentWork] = [:]
     /// Nothing is saved, and pages keep their data in memory until the last private window closes.
     let isPrivate: Bool
     /// Opens a private window with a link.

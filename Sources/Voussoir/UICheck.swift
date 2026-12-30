@@ -244,7 +244,7 @@ enum UICheck {
             _ = await painted(model.currentPage)
             weak let fragile = model.currentPage
             _ = try? await fragile?.evaluate("window.before = true")
-            @MainActor func covers() -> Int { (app.mainWindow!.contentView as! MainView).crashCovers.count }
+            @MainActor func covers() -> Int { (app.mainWindow!.contentView as! MainView).cardCovers.count }
             fragile?.load("chrome://crash")
             check("a crashed page says so", await until { fragile?.hasCrashed == true && covers() == 1 }, covers())
             await picture("9-crashed")
@@ -573,7 +573,7 @@ enum UICheck {
             let picture = model.draws(tab.id) ? await page.picture() : nil
             if let picture { layers.append((page.view.convert(page.view.bounds, to: view), NSImage(cgImage: picture, size: page.view.bounds.size))) }
         }
-        layers += view.crashCovers.map { ($0.convert($0.bounds, to: view), drawing(of: $0)) }
+        layers += view.cardCovers.map { ($0.convert($0.bounds, to: view), drawing(of: $0)) }
         layers += view.overlays.map { ($0.frame, drawing(of: $0)) }
         let result = NSImage(size: view.bounds.size, flipped: view.isFlipped) { rect in
             NSColor.windowBackgroundColor.setFill()

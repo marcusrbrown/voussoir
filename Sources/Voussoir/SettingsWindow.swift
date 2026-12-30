@@ -91,6 +91,7 @@ private struct AgentSection: View {
                         if isOn { preferences.profilesHiddenFromAgents.remove(profile.id) } else { preferences.profilesHiddenFromAgents.insert(profile.id) }
                     })
                 }
+                Toggle("Let them click and type", isOn: $preferences.agentsMayAct)
                 LabeledContent("MCP command") {
                     Text(command).font(.callout.monospaced()).textSelection(.enabled).lineLimit(2)
                     IconButton("doc.on.doc", help: "Copy", size: 22) { copyToPasteboard(command) }
@@ -99,7 +100,10 @@ private struct AgentSection: View {
         } header: {
             Text("Agents")
         } footer: {
-            Text("An agent can list, open, show and close your tabs, and read any page in them as you see it, also where you are signed in. It never sees private windows.")
+            Text("""
+                An agent can list, open, show and close your tabs, and read any page in them as you see it, also where you are signed in. It never sees private windows.
+                Clicking and typing, it acts as you, with your logins. A bar on the page says what it does and stops it, as does Tabs > Stop Agents.
+                """)
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

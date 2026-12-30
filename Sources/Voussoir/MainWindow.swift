@@ -293,7 +293,7 @@ final class MainView: NSView {
         needsLayout = true
     }
 
-    var crashCovers: [NSView] { pages.subviews.flatMap(\.subviews).filter { $0 is NSHostingView<CrashCover> } }
+    var cardCovers: [NSView] { pages.subviews.flatMap(\.subviews).filter { $0 is NSHostingView<CrashCover> || $0 is NSHostingView<AgentBar> } }
 
     var standIns: [CardView] { pages.standIns }
 

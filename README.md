@@ -20,7 +20,7 @@ A small, open-source, Mac-native browser to replace Arc. A voussoir is one of th
 - Netflix, Spotify, Disney+ and other protected streaming, in tabs drawn by WebKit
 - Several windows on the same tabs, which come back after a restart
 - Private windows, with ad blocking, that leave no tabs, history or logins behind
-- A local API for agents: list, open, read, show and close tabs over MCP, once you allow it
+- A local API for agents: use tabs over MCP, and click and type in them, once you allow it
 - Downloads that go straight to the Downloads folder, in a list that is kept between launches
 - Import of Arc's spaces, tabs, folders, splits, favorites, link rules and site icons, and in a signed build its logins, passwords, cards, history and site data
 
@@ -54,8 +54,13 @@ The agent starts Voussoir's own command, which asks the running app. In OpenCode
 | `read_tab` | Returns a page's text as you see it, loading the page if needed |
 | `show_tab` | Selects a tab in the window you used last |
 | `close_tab` | Archives a Today tab, or unloads a pinned one |
+| `inspect_tab` | Lists what can be clicked or filled in on a page |
+| `screenshot_tab` | Returns a picture of the part of a page that is in view |
+| `click_tab`, `type_in_tab`, `press_key` | Act on a page as you would, also while it is out of sight |
 
 **An agent you connect can read any page in your tabs, also where you are signed in.** Settings can keep whole profiles from agents. They never see private windows. A tab an agent has opened or read carries a mark in the sidebar until you go to it.
+
+**Clicking and typing have a switch of their own, and an agent that uses them acts as you.** While one works on a page, a bar there says what it does. **Stop** on it, or **Tabs > Stop Agents** (⌥⌘.), turns the switch off at once. Agents can't choose files, and in tabs drawn by WebKit they can only read.
 
 ## Building
 

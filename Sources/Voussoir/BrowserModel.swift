@@ -134,6 +134,17 @@ final class BrowserModel {
     /// Opens a tab without going to it.
     func openBehind(_ url: String, in space: Space.ID) -> Tab.ID { edit { $0.open(url, in: space, select: false) } }
 
+    /// Takes clicking and typing away from agents, at once.
+    func stopAgents() {
+        var preferences = workspace.preferences
+        preferences.agentsMayAct = false
+        setPreferences(preferences)
+        session.agentWork = [:]
+    }
+
+    /// Whether what this page opens stays behind: it does while an agent works on the page out of sight.
+    private func staysBehind(_ opener: Tab.ID?) -> Bool { opener.map { session.agentWork[$0] != nil && !session.visibleTabIDs.contains($0) } ?? false }
+
     func submit(_ input: AddressInput) {
         let url = input.url(searchingWith: workspace.preferences.searchTemplate)
         if commandBar == .editAddress, let page = currentPage, let id = id(of: page) {
@@ -319,19 +330,20 @@ extension BrowserModel: PageDelegate {
     func page(_ page: Page, opensTab url: String, inBackground: Bool) {
         let opener = id(of: page)
         guard let space = workspace.space(using: page.profileID) else { return }
+        let behind = inBackground || staysBehind(opener)
         edit {
             let id = $0.open(url, in: space.id, after: opener, select: false)
-            if !inBackground { $0.select(id) }
+            if !behind { $0.select(id) }
         }
     }
 
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
         guard let opener = id(of: page), let space = workspace.space(using: page.profileID) else { return nil }
-        let host = popupPage(openedBy: page)
+        let host = popupPage(openedBy: page), behind = inBackground || staysBehind(opener)
         edit {
             let id = $0.open(url, in: space.id, after: opener, select: false)
             session.keep(host, for: id)
-            if !inBackground { $0.select(id) }
+            if !behind { $0.select(id) }
         }
         return host
     }
