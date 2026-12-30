@@ -200,7 +200,9 @@ enum WindowCheck {
             app.windows[3].window!.close()
             first.window!.makeKeyAndOrderFront(nil)
             check("a click goes back to another", await UICheck.until(seconds: 10) { app.frontModel === first.model }, nil)
-            try? JSONEncoder().encode(first.model.session.windows.map(\.view)).write(to: file(request))
+            // The one used first lies left of the other, though it is used last.
+            check("each has its place among the spaces", Spaces.order(of: asSaved(app)) == [2, 0], [Spaces.order(of: asSaved(app)), asSaved(app).map(\.model.view)])
+            save(app, for: request)
             print("DONE failures=\(failures)")
             // As ⌘Q does.
             NSApp.terminate(nil)
@@ -208,9 +210,24 @@ enum WindowCheck {
         UICheck.limit()
     }
 
+    private struct FullScreenState: Codable { let views: [WindowView], order: [Int] }
+
+    private static func save(_ app: AppDelegate, for request: CheckRequest) {
+        let windows = asSaved(app)
+        try? JSONEncoder().encode(FullScreenState(views: windows.map(\.model.view), order: Spaces.order(of: windows))).write(to: file(request))
+    }
+
+    /// The windows by when they were used, which is how a restart opens them.
+    private static func asSaved(_ app: AppDelegate) -> [MainWindowController] {
+        app.windows[0].model.session.windows.compactMap { model in app.windows.first { $0.model === model } }
+    }
+
     static func runFullScreenAgain(_ request: CheckRequest, app: AppDelegate) {
+        // Right after the start, before macOS could have moved anything.
+        let atOnce = app.windows.map { $0.window!.styleMask.contains(.fullScreen) }
         Task {
-            let views = (try? JSONDecoder().decode([WindowView].self, from: Data(contentsOf: file(request)))) ?? []
+            let state = try? JSONDecoder().decode(FullScreenState.self, from: Data(contentsOf: file(request)))
+            let views = state?.views ?? []
             var now: [WindowView] { app.windows.map(\.model.view) }
             var fullScreen: [Bool] { app.windows.map { $0.window!.styleMask.contains(.fullScreen) } }
             var failures = 0
@@ -218,17 +235,23 @@ enum WindowCheck {
                 if !passed { failures += 1 }
                 print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "nil")")")
             }
+            check("a restart opens in full screen at once", views.count == 3 && atOnce == views.map(\.isFullScreen), atOnce)
             _ = await UICheck.until(seconds: 20) { now == views }
             try? await Task.sleep(for: .seconds(1.5))
             check("a restart brings back what was open", views.count == 3 && now == views, [now, views])
             check("full screen where it was", fullScreen == views.map(\.isFullScreen) && fullScreen.count { $0 } == 2, fullScreen)
-            check("with the one used last in front", app.windows.last?.window?.isKeyWindow == true && app.frontModel === app.windows.last?.model, app.windows.map { $0.window!.isKeyWindow })
+            check("in the same place among the spaces", Spaces.order(of: app.windows) == state?.order, [Spaces.order(of: app.windows), state?.order])
+            let last = app.windows.last!
+            var isInFront: Bool { last.window!.isKeyWindow && last.window!.isOnActiveSpace && app.frontModel === last.model }
+            _ = await UICheck.until(seconds: 5) { isInFront }
+            try? await Task.sleep(for: .seconds(1.5))
+            check("with the one used last in front", isInFront, app.windows.map { $0.window!.isKeyWindow })
             // The next restart has one in front that is not full screen.
             if let other = app.windows.first(where: { !$0.model.isFullScreen }) {
                 other.window!.makeKeyAndOrderFront(nil)
                 check("one that is not full screen comes to the front", await UICheck.until(seconds: 10) { app.frontModel === other.model }, nil)
                 try? await Task.sleep(for: .seconds(1.5))
-                try? JSONEncoder().encode(other.model.session.windows.map(\.view)).write(to: file(request))
+                save(app, for: request)
             }
             print("DONE failures=\(failures)")
             NSApp.terminate(nil)
@@ -254,6 +277,27 @@ enum WindowCheck {
             Engine.quit()
         }
         UICheck.limit()
+    }
+}
+
+/// The order of full screen spaces, which only the window server knows.
+private enum Spaces {
+    private static func symbol<T>(_ name: String, as type: T.Type) -> T? { dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: type) } }
+
+    /// The indexes of the windows that are in full screen, from left to right.
+    static func order(of windows: [MainWindowController]) -> [Int] {
+        guard let connection = symbol("CGSMainConnectionID", as: (@convention(c) () -> Int32).self)?(),
+              let all = symbol("CGSCopyManagedDisplaySpaces", as: (@convention(c) (Int32) -> Unmanaged<CFArray>?).self)?(connection)?.takeRetainedValue() as? [[String: Any]],
+              let spaces = symbol("CGSCopySpacesForWindows", as: (@convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?).self) else { return [] }
+        let ordered = all.flatMap { $0["Spaces"] as? [[String: Any]] ?? [] }.compactMap { $0["id64"] as? Int }
+        let places = windows.indices.compactMap { index -> (index: Int, place: Int)? in
+            let window = windows[index].window!
+            guard window.styleMask.contains(.fullScreen) else { return nil }
+            // 7: on any space, in front or not.
+            let found = spaces(connection, 7, [window.windowNumber] as CFArray)?.takeRetainedValue() as? [Int]
+            return (index, found?.first.flatMap { ordered.firstIndex(of: $0) } ?? .max)
+        }
+        return places.sorted { $0.place < $1.place }.map(\.index)
     }
 }
 #endif

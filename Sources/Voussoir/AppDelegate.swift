@@ -131,21 +131,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.showMainWindow()
             urls.forEach { self?.openExternal($0) }
         }
+        if !inBackground { NSApp.setActivationPolicy(.regular) }
+        // Showing one can make it the one in use.
+        let last = main
+        for (controller, view) in zip(windows, views) {
+            if let place = view.place { controller.returnToPlace(place) }
+        }
         if inBackground {
             windows.forEach { $0.window?.orderBack(nil) }
         } else {
-            NSApp.setActivationPolicy(.regular)
-            // Showing one can make it the one in use.
-            let last = main
-            windows.forEach { $0.window?.orderFront(nil) }
-            last?.window?.makeKeyAndOrderFront(nil)
-            NSApp.activate()
+            for controller in windows where !controller.model.isFullScreen { controller.window?.orderFront(nil) }
+            // It has just been opened, so it does not wait for the app in front to give way.
+            NSApp.activate(ignoringOtherApps: true)
             let fullScreen = windows.filter(\.model.isFullScreen)
-            if !fullScreen.isEmpty {
+            if fullScreen.isEmpty {
+                last?.window?.makeKeyAndOrderFront(nil)
+            } else {
                 Task {
-                    // One after another, as macOS refuses a second while it moves the first.
-                    for controller in fullScreen { await controller.enterFullScreen() }
-                    last?.window?.makeKeyAndOrderFront(nil)
+                    // One without a record of its place. One after another, as macOS refuses a second while it moves the first.
+                    for controller in fullScreen where !controller.isInFullScreen { await controller.enterFullScreen() }
+                    // macOS goes to each full screen space once it has made it. Only then does the window used last stay in front.
+                    var steady = 0
+                    for _ in 0..<6 where steady < 2 {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        guard let window = last?.window else { return }
+                        if window.isKeyWindow, window.isOnActiveSpace { steady += 1; continue }
+                        steady = 0
+                        window.makeKeyAndOrderFront(nil)
+                    }
                 }
             }
         }

@@ -274,8 +274,10 @@ enum UICheck {
             check("the little window is gone", littleWindow?.isVisible == false)
 
             model.session.save()
-            let saved = try? WorkspaceFile(url: app.paths.workspace).load()
-            check("the workspace is saved", saved == .workspace(model.workspace, windows: model.session.windows.map(\.view)))
+            guard case .workspace(let saved, var views)? = try? WorkspaceFile(url: app.paths.workspace).load() else { fatalError("no saved workspace") }
+            check("each window's place is saved", views.allSatisfy { $0.place != nil }, views)
+            for index in views.indices { views[index].place = nil }
+            check("and the rest of the workspace", saved == model.workspace && views == model.session.windows.map(\.view), views)
             print("DONE failures=\(failures)")
             Engine.quit()
         }
