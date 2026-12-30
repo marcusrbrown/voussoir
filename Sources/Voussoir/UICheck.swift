@@ -187,13 +187,12 @@ enum UICheck {
             model.open("\(origin)/links")
             _ = await until { model.currentPage?.title == "Page links" && model.currentPage?.isLoading == false }
             if let page = model.currentPage as? ChromiumPage {
-                let place = try? await page.evaluate("(() => { const box = document.querySelector('a').getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2] })()") as? [Double]
                 @MainActor func mouse(_ type: String, _ button: String, shift: Bool = false) async {
+                    // Now, as the link moves while the page gets its size.
+                    let place = try? await page.evaluate("(() => { const box = document.querySelector('a').getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2] })()") as? [Double]
                     _ = try? await page.devTools("Input.dispatchMouseEvent", ["type": type, "x": place?.first ?? 0, "y": place?.last ?? 0, "button": button, "buttons": type == "mousePressed" ? 1 : 0, "clickCount": button == "left" ? 1 : 0, "modifiers": shift ? 8 : 0])
                 }
                 @MainActor func bar() -> NSView? { page.view.superview?.subviews.first { $0 is LinkBar.Host } }
-                // Chromium drops what comes before it has drawn the page.
-                _ = await painted(page)
                 for _ in 0..<5 where page.hoveredLink.isEmpty {
                     await mouse("mouseMoved", "none")
                     _ = await until(seconds: 2) { !page.hoveredLink.isEmpty }
@@ -469,6 +468,23 @@ enum UICheck {
             model.closeGlance()
         }
         model.closeSelected()
+
+        // The same out of sight, where the tab gets no page for now. Then it goes to another profile.
+        model.open("\(origin)/links")
+        _ = await until { model.currentPage?.title == "Page links" }
+        if let below = model.currentPage, let tab = model.selectedTab?.id {
+            below.delegate?.page(below, opensWindow: "\(origin)/next", .glance)
+            _ = await until { model.glance?.title == "Page next" }
+            let glance = model.glance
+            model.open("\(origin)/aside")
+            _ = await until { model.selectedTab?.title == "Page aside" }
+            _ = try? await below.evaluate("void (location.href = '\(site)/next')")
+            check("a hidden glance stays too", await until { model.pages[tab] == nil } && glance != nil && model.session.glances[tab] === glance, [model.pages[tab], model.session.glances[tab]])
+            if let other = model.workspace.spaces.first(where: { $0.profileID != model.workspace.profileID(of: tab) }) { model.move(tab, to: .today(other.id)) }
+            check("but not in another profile", model.workspace.profileID(of: tab) != glance?.profileID && model.session.glances[tab] == nil, model.session.glances[tab])
+            model.closeSelected()
+            model.close(tab)
+        }
 
         model.open("\(origin)/opener")
         _ = await until { model.selectedTab?.title == "Page opener" }

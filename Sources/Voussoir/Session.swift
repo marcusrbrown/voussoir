@@ -108,8 +108,8 @@ final class Session {
 
     func reconcile() {
         guard let workspace = windows.last?.workspace else { return }
-        // A page whose tab is gone, changed profile, or belongs to a profile no space shows.
-        for (id, page) in pages where workspace.profileID(of: id) != page.profileID || workspace.space(using: page.profileID) == nil {
+        // A page whose tab is gone, changed profile, or belongs to a profile no space shows. A tab can have only a glance.
+        for (id, page) in Array(pages) + Array(glances) where workspace.profileID(of: id) != page.profileID || workspace.space(using: page.profileID) == nil {
             unload(id)
         }
         // The window used last goes last, so it ends up with a page that several show.
@@ -168,7 +168,7 @@ final class Session {
     func end() {
         ChromiumPage.stopDownloads(in: downloads)
         DownloadFollower.stopDownloads(in: downloads)
-        for id in pages.keys { unload(id) }
+        for id in Set(pages.keys).union(glances.keys) { unload(id) }
         // They and the session hold each other.
         windows = []
     }
