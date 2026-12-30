@@ -160,6 +160,6 @@ final class Session {
     func save() {
         pendingSave?.cancel()
         pendingSave = nil
-        do { try file?.save(current.workspace, windows: windows.map(\.view)) } catch { NSLog("Voussoir: could not save the workspace: %@", "\(error)") }
+        do { try file?.save(current.workspace, windows: windows.map(\.savedView)) } catch { NSLog("Voussoir: could not save the workspace: %@", "\(error)") }
     }
 }

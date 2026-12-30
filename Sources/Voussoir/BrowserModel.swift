@@ -25,6 +25,9 @@ final class BrowserModel {
     @ObservationIgnored var frame: CGRect? { didSet { if frame != oldValue { session.scheduleSave() } } }
     @ObservationIgnored var isFullScreen = false { didSet { if isFullScreen != oldValue { session.scheduleSave() } } }
 
+    /// Records the window's place for the saved file.
+    @ObservationIgnored var recordPlace: () -> Data? = { nil }
+
     /// Adds a window to the session, as it was saved.
     init(_ workspace: Workspace, in session: Session, view: WindowView? = nil) {
         self.session = session
@@ -35,10 +38,16 @@ final class BrowserModel {
         session.add(self)
     }
 
-    /// What is saved of the window.
+    /// What the window shows, and where it is.
     var view: WindowView {
         var view = WindowView(workspace)
         (view.frame, view.isFullScreen, view.isSidebarVisible) = (frame, isFullScreen, isSidebarVisible)
+        return view
+    }
+
+    var savedView: WindowView {
+        var view = view
+        view.place = recordPlace()
         return view
     }
 

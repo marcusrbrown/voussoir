@@ -33,6 +33,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if model.isPrivate { window.appearance = NSAppearance(named: .darkAqua) }
         model.frame = window.frame
         window.delegate = self
+        model.recordPlace = { [weak self] in
+            // One that is closed, or full screen only for a video, comes back on the desktop.
+            guard let self, let window = self.window, window.isVisible, !enteredForPage else { return nil }
+            return WindowPlace.record(of: window)
+        }
 
         track { [weak self] in
             guard let self, let window = self.window else { return }
@@ -87,7 +92,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private enum FullScreen { case out, entering, entered }
     /// `entered` until it is all the way out, as the frame is not one to come back to before.
     private var fullScreen = FullScreen.out
-    private var isInFullScreen: Bool { fullScreen != .out }
+    var isInFullScreen: Bool { fullScreen != .out }
     /// The window went full screen because a page did, so it leaves with the page.
     private var enteredForPage = false
 
@@ -95,7 +100,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) { noteFrame() }
     private func noteFrame() { if let window, !isInFullScreen { model.frame = window.frame } }
 
-    /// Goes full screen as the user left it, and returns once it is.
+    /// Goes back to the desktop or full screen space the window was on.
+    func returnToPlace(_ record: Data) {
+        guard let window else { return }
+        // On the way, the window has frames that are not the user's.
+        let frame = model.frame
+        WindowPlace.restore(window, from: record)
+        model.frame = frame
+        if !isInFullScreen, let frame { window.setFrame(frame.reachable(on: NSScreen.screens.map(\.visibleFrame)), display: false) }
+    }
+
+    /// Goes full screen, and returns once it is.
     func enterFullScreen() async {
         for _ in 0..<4 {
             // macOS does it for a window that opens in front of a full screen one, and a toggle would undo that.
