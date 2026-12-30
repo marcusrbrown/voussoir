@@ -43,7 +43,8 @@ final class PageArea: NSView {
             let card = cards[id] ?? CardView(page: model.pages[id]!, isStandIn: !model.draws(id), showsTips: { [weak model] in model?.workspace.preferences.showsTips == true }) { [weak model] in model?.select(id) }
             if cards[id] == nil {
                 cards[id] = card
-                addSubview(card)
+                // Moving the glance up afterwards could cost it the keyboard.
+                if let glance { addSubview(card, positioned: .below, relativeTo: glance) } else { addSubview(card) }
             }
             if !card.isStandIn {
                 CrashCover.update(card.page, in: card)

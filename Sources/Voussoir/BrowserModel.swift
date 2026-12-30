@@ -120,7 +120,7 @@ final class BrowserModel {
 
     /// Shows an address in the tab with a new page, which gets the engine for it.
     private func replacePage(of id: Tab.ID, with url: String) {
-        session.unload(id)
+        session.unload(id, keepsGlance: true)
         edit { $0.updateTab(id) { $0.url = url } }
         if id == workspace.activeSpace.selectedTabID { focusPage() }
     }

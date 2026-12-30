@@ -192,7 +192,12 @@ enum UICheck {
                     _ = try? await page.devTools("Input.dispatchMouseEvent", ["type": type, "x": place?.first ?? 0, "y": place?.last ?? 0, "button": button, "buttons": type == "mousePressed" ? 1 : 0, "clickCount": button == "left" ? 1 : 0, "modifiers": shift ? 8 : 0])
                 }
                 @MainActor func bar() -> NSView? { page.view.superview?.subviews.first { $0 is LinkBar.Host } }
-                await mouse("mouseMoved", "none")
+                // Chromium drops what comes before it has drawn the page.
+                _ = await painted(page)
+                for _ in 0..<5 where page.hoveredLink.isEmpty {
+                    await mouse("mouseMoved", "none")
+                    _ = await until(seconds: 2) { !page.hoveredLink.isEmpty }
+                }
                 check("a link shows its address", await until { page.hoveredLink == "\(origin)/next" && bar() != nil }, page.hoveredLink)
                 try? await Task.sleep(for: .milliseconds(300))
                 await picture("21-link-address")
@@ -208,7 +213,7 @@ enum UICheck {
                 let main = app.mainWindow!.contentView as! MainView
                 check("a Shift-click opens the link over the page", await until { model.glance?.title == "Page next" && main.glance?.page === model.glance }, model.glance?.title)
                 check("in no tab or window", model.workspace.allTabIDs == tabs && model.currentPage === page && LittleWindowController.latest == nil, nil)
-                check("and has the keyboard", await until { (app.mainWindow!.firstResponder as? NSView)?.isDescendant(of: main.glance!) == true }, app.mainWindow!.firstResponder)
+                check("and has the keyboard", await until { (app.mainWindow!.firstResponder as? NSView)?.isDescendant(of: main.glance ?? NSView()) == true }, app.mainWindow!.firstResponder)
                 try? await Task.sleep(for: .milliseconds(300))
                 await picture("22-glance")
                 func again() async {
@@ -448,6 +453,22 @@ enum UICheck {
         _ = try? await model.currentPage?.evaluate("void (location.href = '\(site)/next')")
         check("a link to such a site changes the engine", await until { model.currentPage is WebKitPage && model.selectedTab?.title == "Page next" }, model.selectedTab)
         check("in the same tab", model.selectedTab?.id == tab, nil)
+
+        model.open("\(origin)/links")
+        _ = await until { model.currentPage?.title == "Page links" }
+        if let below = model.currentPage {
+            below.delegate?.page(below, opensWindow: "\(origin)/next", .glance)
+            _ = await until { model.glance?.title == "Page next" }
+            let glance = model.glance
+            _ = try? await glance?.evaluate("void (document.body.innerHTML = '<input value=typed>', document.querySelector('input').focus())")
+            _ = try? await below.evaluate("void (location.href = '\(site)/next')")
+            check("a page under a glance changes engine", await until { model.currentPage is WebKitPage && model.currentPage?.title == "Page next" }, model.currentPage)
+            let typed = try? await model.glance?.evaluate("document.querySelector('input')?.value") as? String
+            check("and leaves what is typed there", glance != nil && model.glance === glance && typed == "typed", typed)
+            check("and the keyboard", (below.view.window ?? model.currentPage?.view.window).flatMap { $0.firstResponder as? NSView }.flatMap(GlanceView.around) != nil, model.currentPage?.view.window?.firstResponder)
+            model.closeGlance()
+        }
+        model.closeSelected()
 
         model.open("\(origin)/opener")
         _ = await until { model.selectedTab?.title == "Page opener" }

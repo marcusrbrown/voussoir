@@ -156,8 +156,9 @@ final class Session {
 
     func takeGlance(over id: Tab.ID) -> Page? { glances.removeValue(forKey: id) }
 
-    func unload(_ id: Tab.ID) {
-        setGlance(nil, over: id)
+    /// `keepsGlance`: the tab only gets another page, and the user may be typing in the glance over it.
+    func unload(_ id: Tab.ID, keepsGlance: Bool = false) {
+        if !keepsGlance { setGlance(nil, over: id) }
         guard let page = pages.removeValue(forKey: id) else { return }
         page.delegate = nil
         page.close()
@@ -167,7 +168,7 @@ final class Session {
     func end() {
         ChromiumPage.stopDownloads(in: downloads)
         DownloadFollower.stopDownloads(in: downloads)
-        pages.keys.forEach(unload)
+        for id in pages.keys { unload(id) }
         // They and the session hold each other.
         windows = []
     }

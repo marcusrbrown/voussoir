@@ -333,7 +333,7 @@ extension WKNavigationAction {
     fileprivate var opensAsTab: Bool { navigationType == .linkActivated && ["http", "https"].contains(request.url?.scheme?.lowercased()) }
 
     /// With ⌘ as well it is for a tab in front.
-    fileprivate var isShiftClick: Bool { modifierFlags.intersection([.shift, .command, .option]) == .shift }
+    fileprivate var isShiftClick: Bool { buttonNumber != 4 && modifierFlags.intersection([.shift, .command, .option]) == .shift }
 
     /// Scripts can click links too. Only WebKit's private word for it tells them from the user.
     fileprivate var isByUser: Bool { responds(to: Selector(("_isUserInitiated"))) && value(forKey: "_isUserInitiated") as? Bool == true }
