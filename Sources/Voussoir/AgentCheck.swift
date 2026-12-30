@@ -308,15 +308,18 @@ enum AgentCheck {
             await UICheck.snapshot(app.windows[0].window!.contentView as! MainView, model: model, to: request.folder.appending(path: "19-agent-bar.png"))
             let card = page(form)?.view.superview
             check("and says who is at work", card?.subviews.contains { $0 is NSHostingView<AgentBar> && $0.frame.height > 20 && $0.frame.maxX <= card!.bounds.width } == true, card?.subviews)
-            // A page that takes two seconds to answer, stopped in between.
-            _ = try? await page(form)?.evaluate("void setTimeout(() => { const end = Date.now() + 2000; while (Date.now() < end) {} })", asUser: false)
-            async let late = agent.call("type_in_tab", ["id": form, "text": "too late", "element": element("Your name", in: agent.call("inspect_tab", ["id": form]).text)])
+            // The page holds on to the key that selects what is in the field, and the user stops the agent before it types.
+            let field = element("Your name", in: await agent.call("inspect_tab", ["id": form]).text)
+            _ = try? await page(form)?.evaluate("void document.querySelector('input').addEventListener('keydown', () => { document.title = 'Held'; const end = Date.now() + 1500; while (Date.now() < end) {} }, { once: true })", asUser: false)
+            async let late = agent.call("type_in_tab", ["id": form, "text": "too late", "element": field])
             try? await Task.sleep(for: .milliseconds(700))
             model.stopAgents()
             let stopped = await late
             check("Stop ends it at once", stopped.isError && !model.workspace.preferences.agentsMayAct && session.agentWork.isEmpty, stopped)
             let value = try? await page(form)?.evaluate("document.querySelector('input').value", asUser: false) as? String
             check("with nothing typed", value == "", value)
+            let held = try? await page(form)?.evaluate("document.title", asUser: false) as? String
+            check("in the middle of it", held == "Held", held)
             check("and takes the bar away", await UICheck.until { card?.subviews.contains { $0 is NSHostingView<AgentBar> } == false }, card?.subviews)
             model.select(mine)
             check("the page is hidden again when nobody works on it", await eventually { (try? await page(form)?.evaluate("document.visibilityState", asUser: false) as? String) == "hidden" }, nil)
@@ -328,6 +331,24 @@ enum AgentCheck {
             let webKit = await agent.call("inspect_tab", ["id": model.selectedTab!.id.uuidString])
             check("in Safari's engine it can only read", webKit.isError && webKit.text.contains("only read"), webKit)
             AgentServer.workLength = .milliseconds(200)
+            let trap = await opened("form")
+            _ = await agent.call("inspect_tab", ["id": trap])
+            _ = try? await page(trap)?.evaluate("""
+                void document.body.insertAdjacentHTML('afterbegin', `<button onmouseenter="over.hidden = false" onclick="note('trapped')">Trap</button><a href="/late">slow</a>
+                  <div id=over hidden role=dialog aria-label=Surprise style="position: fixed; inset: 0" onclick="note('trapped')"></div>`)
+                """, asUser: false)
+            let traps = await agent.call("inspect_tab", ["id": trap]).text
+            let caught = await agent.call("click_tab", ["id": trap, "element": element("Trap", in: traps)])
+            check("what the pointer brings up is not clicked", await log(trap).isEmpty && caught.isError && caught.text.contains("covered by “Surprise”"), caught)
+            _ = try? await page(trap)?.evaluate("void over.remove()", asUser: false)
+            let profile = page(trap)!.profileID
+            async let going = agent.call("click_tab", ["id": trap, "element": element("slow", in: traps)])
+            try? await Task.sleep(for: .milliseconds(900))
+            allow { $0.profilesHiddenFromAgents.insert(profile) }
+            let hidden = await going
+            check("a tab hidden meanwhile is not told about", hidden.isError && !hidden.text.contains("late"), hidden)
+            allow { $0.profilesHiddenFromAgents.remove(profile) }
+
             let away = await opened("form")
             _ = await agent.call("inspect_tab", ["id": away])
             _ = try? await page(away)?.evaluate("void document.body.insertAdjacentHTML('afterbegin', '<a href=\"\(request.origin.replacing("127.0.0.1", with: "localhost"))/next\">elsewhere</a>')", asUser: false)

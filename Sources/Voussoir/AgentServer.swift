@@ -82,13 +82,16 @@ final class AgentServer {
             window.close(id)
             return AgentReply(tab.home == nil ? "Closed. The user can get it back from the archive." : "Unloaded. It stays in the sidebar, as it is pinned there.")
         case .inspect(let id, let query, let offset):
-            return try await use(id, for: client) { page, _ in
+            return try await use(id, for: client) { page, check in
                 let (outline, document) = try await page.outline()
+                // The user can have hidden the tab meanwhile.
+                try check()
                 return AgentReply("Title: \(page.title)\nAddress: \(page.url)\n\n\(outline.text(document: document, query: query, offset: offset))")
             }
         case .screenshot(let id):
-            return try await use(id, for: client) { page, _ in
+            return try await use(id, for: client) { page, check in
                 let (image, size) = try await page.screenshot()
+                try check()
                 return AgentReply("\(Int(size.width)) x \(Int(size.height)). Title: \(page.title)\nAddress: \(page.url)", image: image)
             }
         case .click(let id, let target):
@@ -100,8 +103,7 @@ final class AgentServer {
             }
         case .press(let id, let key):
             return try await act(on: id, for: client) { page, check in
-                try check()
-                try await page.press(key)
+                try await page.press(key, check: check)
                 return "pressed \(key.rawValue)"
             }
         }
@@ -120,7 +122,7 @@ final class AgentServer {
 
     /// Does something with a tab's page once that has loaded. `work` gets a check to run before each step, which throws when
     /// it took too long.
-    private func use<Result: Sendable>(_ id: Tab.ID, for client: String, _ work: @escaping (ChromiumPage, _ check: @escaping @MainActor () throws -> Void) async throws -> Result) async throws(AgentProblem) -> Result {
+    private func use<Result: Sendable>(_ id: Tab.ID, for client: String, _ work: @escaping (ChromiumPage, _ check: @escaping ChromiumPage.Check) async throws -> Result) async throws(AgentProblem) -> Result {
         _ = try session.current.workspace.agentTab(id)
         while busy.contains(id) { try? await Task.sleep(for: .milliseconds(50)) }
         busy.insert(id)
@@ -156,7 +158,7 @@ final class AgentServer {
     }
 
     /// Clicks or types on a tab's page and says where that led. `work` returns what it did, as in: clicked “Save”.
-    private func act(on id: Tab.ID, for client: String, _ work: @escaping (ChromiumPage, _ check: @escaping @MainActor () throws -> Void) async throws -> String) async throws(AgentProblem) -> AgentReply {
+    private func act(on id: Tab.ID, for client: String, _ work: @escaping (ChromiumPage, _ check: @escaping ChromiumPage.Check) async throws -> String) async throws(AgentProblem) -> AgentReply {
         try checkMayAct()
         let before = session.current.workspace.allTabIDs
         defer { leaveLater(id) }
@@ -165,8 +167,10 @@ final class AgentServer {
             visits.removeValue(forKey: id)?.cancel()
             // First, so that Stop finds the page from here on.
             leaveLater(id)
-            await page.setHasAgent(true)
-            do { try checkMayAct() } catch {
+            do {
+                try await page.startWork()
+                try checkMayAct()
+            } catch {
                 leave(id)
                 throw error
             }
@@ -185,7 +189,9 @@ final class AgentServer {
         try checkAllowed()
         let workspace = session.current.workspace
         var said = step.prefix(1).uppercased() + step.dropFirst() + "."
-        if let tab = workspace.tab(id) {
+        if workspace.tab(id) != nil {
+            // Not if it is hidden by now.
+            let tab = try workspace.agentTab(id)
             // A tab out of sight has no page when it has gone to a site that Safari's engine draws.
             let page = session.pages[id]
             said += " The page is \(page?.title ?? tab.displayName), at \(page?.url ?? tab.url)"
@@ -211,7 +217,7 @@ final class AgentServer {
     private func leave(_ id: Tab.ID) {
         work.removeValue(forKey: id)?.cancel()
         session.agentWork[id] = nil
-        if let page = session.pages[id] as? ChromiumPage { Task { await page.setHasAgent(false) } }
+        if let page = session.pages[id] as? ChromiumPage { Task { await page.endWork() } }
     }
 
     /// The result of `work`, unless the page does not answer in time: a dialog holds it, or a script that does not end.
