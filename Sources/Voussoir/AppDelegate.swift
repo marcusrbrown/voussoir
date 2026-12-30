@@ -147,18 +147,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if fullScreen.isEmpty {
                 last?.window?.makeKeyAndOrderFront(nil)
             } else {
+                let opened = windows
                 Task {
                     // One without a record of its place. One after another, as macOS refuses a second while it moves the first.
                     for controller in fullScreen where !controller.isInFullScreen { await controller.enterFullScreen() }
-                    // macOS goes to each full screen space once it has made it. Only then does the window used last stay in front.
-                    var steady = 0
-                    for _ in 0..<6 where steady < 2 {
-                        try? await Task.sleep(for: .milliseconds(400))
-                        guard let window = last?.window else { return }
-                        if window.isKeyWindow, window.isOnActiveSpace { steady += 1; continue }
-                        steady = 0
-                        window.makeKeyAndOrderFront(nil)
-                    }
+                    if let last { await bringForward(last, of: opened) }
                 }
             }
         }
@@ -173,6 +166,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showFrontWindow() { frontWindow?.makeKeyAndOrderFront(nil) }
+    /// Leaves the window used last in front of the others a restart has opened. macOS goes to each full screen space once it
+    /// has made it, so only then does it stay there.
+    func bringForward(_ last: MainWindowController, of opened: [MainWindowController]) async {
+        var steady = 0
+        for _ in 0..<6 where steady < 2 {
+            try? await Task.sleep(for: .milliseconds(400))
+            // Closed by now, or the user is in a window that has opened since.
+            guard let window = last.window, window.isVisible, NSApp.keyWindow.map({ key in opened.contains { $0.window === key } }) ?? true else { return }
+            if window.isKeyWindow, window.isOnActiveSpace { steady += 1; continue }
+            steady = 0
+            window.makeKeyAndOrderFront(nil)
+        }
+    }
+
     func showMainWindow() { mainWindow?.makeKeyAndOrderFront(nil) }
 
     func importFromArc() {

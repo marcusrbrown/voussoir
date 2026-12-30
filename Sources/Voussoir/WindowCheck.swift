@@ -246,6 +246,19 @@ enum WindowCheck {
             _ = await UICheck.until(seconds: 5) { isInFront }
             try? await Task.sleep(for: .seconds(1.5))
             check("with the one used last in front", isInFront, app.windows.map { $0.window!.isKeyWindow })
+            // What the user does while windows still open comes first.
+            app.openNewWindow(inBackground: true)
+            let closed = app.windows.last!
+            async let retries: Void = app.bringForward(closed, of: app.windows)
+            closed.window!.close()
+            await retries
+            check("a window closed meanwhile stays closed", !closed.window!.isVisible && app.windows.count == 3, app.windows.count)
+            LittleWindowController.show("\(request.origin)/little", model: last.model)
+            _ = await UICheck.until { LittleWindowController.key != nil }
+            await app.bringForward(last, of: app.windows)
+            check("and a little window keeps the keyboard", LittleWindowController.key != nil, NSApp.keyWindow?.title)
+            LittleWindowController.key?.window?.close()
+
             // The next restart has one in front that is not full screen.
             if let other = app.windows.first(where: { !$0.model.isFullScreen }) {
                 other.window!.makeKeyAndOrderFront(nil)
@@ -290,14 +303,19 @@ private enum Spaces {
               let all = symbol("CGSCopyManagedDisplaySpaces", as: (@convention(c) (Int32) -> Unmanaged<CFArray>?).self)?(connection)?.takeRetainedValue() as? [[String: Any]],
               let spaces = symbol("CGSCopySpacesForWindows", as: (@convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?).self) else { return [] }
         let ordered = all.flatMap { $0["Spaces"] as? [[String: Any]] ?? [] }.compactMap { $0["id64"] as? Int }
+        var isComplete = true
         let places = windows.indices.compactMap { index -> (index: Int, place: Int)? in
             let window = windows[index].window!
             guard window.styleMask.contains(.fullScreen) else { return nil }
             // 7: on any space, in front or not.
             let found = spaces(connection, 7, [window.windowNumber] as CFArray)?.takeRetainedValue() as? [Int]
-            return (index, found?.first.flatMap { ordered.firstIndex(of: $0) } ?? .max)
+            guard let place = found?.first.flatMap({ ordered.firstIndex(of: $0) }) else {
+                isComplete = false
+                return nil
+            }
+            return (index, place)
         }
-        return places.sorted { $0.place < $1.place }.map(\.index)
+        return !isComplete ? [] : places.sorted { $0.place < $1.place }.map(\.index)
     }
 }
 #endif
