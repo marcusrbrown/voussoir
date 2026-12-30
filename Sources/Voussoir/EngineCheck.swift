@@ -13,12 +13,15 @@ struct CheckRequest {
     let folder: URL
     /// The data folder the login-source check left behind, for the logins check.
     let source: URL
+    /// scripts/neighbor.swift, for the full screen check.
+    let neighbor: String?
 
     init?(environment: [String: String] = ProcessInfo.processInfo.environment) {
         guard let kind = environment["VOUSSOIR_CHECK"].flatMap(Kind.init), let origin = environment["VOUSSOIR_CHECK_ORIGIN"],
               let folder = environment["VOUSSOIR_CHECK_FOLDER"] else { return nil }
         self.kind = kind
         self.origin = origin
+        neighbor = environment["VOUSSOIR_CHECK_NEIGHBOR"]
         self.folder = URL(fileURLWithPath: folder, isDirectory: true)
         source = URL(fileURLWithPath: environment["VOUSSOIR_CHECK_SOURCE"] ?? folder, isDirectory: true)
     }

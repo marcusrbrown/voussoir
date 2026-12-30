@@ -186,9 +186,19 @@ enum UICheck {
             check("other links are left for a little window", !model.route("\(origin)/other"))
             LittleWindowController.show("\(origin)/other", model: model)
             let little = LittleWindowController.latest
-            check("which paints", await painted(little?.currentPage))
-            let kept = little?.currentPage
             let littleWindow = little?.window
+            check("which paints", await painted(little?.currentPage))
+            if let content = littleWindow?.contentView {
+                content.layoutSubtreeIfNeeded()
+                let drawn = drawing(of: content)
+                save(NSImage(size: drawn.size, flipped: false) { rect in
+                    content.effectiveAppearance.performAsCurrentDrawingAppearance { NSColor.windowBackgroundColor.setFill() }
+                    rect.fill()
+                    drawn.draw(in: rect)
+                    return true
+                }, to: folder.appending(path: "20-little-window.png"))
+            }
+            let kept = little?.currentPage
             // It belongs to Home's profile, and still does after a switch to a space with another one.
             model.show(model.workspace.spaces[0].id)
             little?.adopt()

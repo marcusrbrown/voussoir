@@ -2,6 +2,24 @@ import AppKit
 import SwiftUI
 import VoussoirCore
 
+/// A panel that leaves the app in front alone, as only those open over another app's full screen window. For an ordinary
+/// one, macOS goes to the desktop.
+private final class LittleWindow: NSPanel {
+    override var canBecomeMain: Bool { true }
+
+    /// Esc closes a panel, and what the user has typed with it. An ordinary window stays.
+    override func cancelOperation(_ sender: Any?) { _ = nextResponder?.tryToPerform(#selector(cancelOperation), with: sender) }
+
+    /// A click in another app's window brings that app forward. In a panel it does not.
+    override func sendEvent(_ event: NSEvent) {
+        if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type), !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+            orderFrontRegardless()
+        }
+        super.sendEvent(event)
+    }
+}
+
 /// A small window for a link another app opened. ⌘O keeps the page as a tab; closing the window forgets it.
 final class LittleWindowController: NSWindowController, NSWindowDelegate {
     private static var open: Set<LittleWindowController> = []
@@ -22,9 +40,12 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
         session = model.session
         self.page = page
         space = model.workspace.space(using: page.profileID) ?? model.workspace.activeSpace
-        let window = NSWindow(
+        let window = LittleWindow(
             contentRect: NSRect(x: 0, y: 0, width: 920, height: 720),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.collectionBehavior = .fullScreenAuxiliary
+        window.hidesOnDeactivate = false
+        window.tabbingMode = .disallowed
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
@@ -33,6 +54,8 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
         window.delegate = self
 
         let header = NSHostingView(rootView: LittleHeader(page: page, spaceName: space.name) { [weak self] in self?.adopt() })
+        // It is the title bar, so it does not make room for one.
+        header.safeAreaRegions = []
         let content = window.contentView!
         for view in [header, page.view] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -42,14 +65,19 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
             header.topAnchor.constraint(equalTo: content.topAnchor),
             header.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            header.heightAnchor.constraint(equalToConstant: 40),
+            header.heightAnchor.constraint(equalToConstant: window.frame.height - window.contentLayoutRect.height),
             page.view.topAnchor.constraint(equalTo: header.bottomAnchor),
             page.view.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             page.view.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             page.view.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
         track { [weak page, weak content] in if let page, let content { CrashCover.update(page, in: content) } }
-        window.center()
+        // On the screen of the app that the link comes from.
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? window.screen
+        if let area = screen?.visibleFrame {
+            let size = NSSize(width: min(920, area.width), height: min(720, area.height))
+            window.setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), display: false)
+        }
         window.makeKeyAndOrderFront(nil)
         page.focus()
         Self.open.insert(self)
@@ -111,14 +139,17 @@ private struct LittleHeader: View {
 
     var body: some View {
         HStack {
-            Spacer().frame(width: 70)
-            Spacer()
-            Text(URL(string: page.url)?.host() ?? page.url).lineLimit(1).foregroundStyle(.secondary)
-            Spacer()
-            Button("Open in \(spaceName)  ⌘O", action: adopt).controlSize(.small)
+            // As wide as the button, so that the address is in the middle of the window.
+            button.hidden()
+            Text(URL(string: page.url)?.host() ?? page.url).lineLimit(1).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            button
         }
         .font(.system(size: 12))
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var button: some View {
+        Button("Open in \(spaceName)  ⌘O", action: adopt).controlSize(.small).lineLimit(1).frame(minWidth: 70, alignment: .trailing)
     }
 }

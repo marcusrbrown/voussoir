@@ -147,11 +147,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if fullScreen.isEmpty {
                 last?.window?.makeKeyAndOrderFront(nil)
             } else {
-                let opened = windows
+                let opened = windows, input = UserInput()
                 Task {
                     // One without a record of its place. One after another, as macOS refuses a second while it moves the first.
                     for controller in fullScreen where !controller.isInFullScreen { await controller.enterFullScreen() }
-                    if let last { await bringForward(last, of: opened) }
+                    if let last { await bringForward(last, of: opened, since: input) }
                 }
             }
         }
@@ -168,12 +168,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func showFrontWindow() { frontWindow?.makeKeyAndOrderFront(nil) }
     /// Leaves the window used last in front of the others a restart has opened. macOS goes to each full screen space once it
     /// has made it, so only then does it stay there.
-    func bringForward(_ last: MainWindowController, of opened: [MainWindowController]) async {
+    func bringForward(_ last: MainWindowController, of opened: [MainWindowController], since input: UserInput) async {
         var steady = 0
         for _ in 0..<6 where steady < 2 {
             try? await Task.sleep(for: .milliseconds(400))
-            // Closed by now, or the user is in a window that has opened since.
-            guard let window = last.window, window.isVisible, NSApp.keyWindow.map({ key in opened.contains { $0.window === key } }) ?? true else { return }
+            // The user has picked a window, closed this one, or is in one that has opened since.
+            guard !input.hasCome, let window = last.window, window.isVisible, NSApp.keyWindow.map({ key in opened.contains { $0.window === key } }) ?? true else { return }
             if window.isKeyWindow, window.isOnActiveSpace { steady += 1; continue }
             steady = 0
             window.makeKeyAndOrderFront(nil)
@@ -288,4 +288,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
+}
+
+/// Notices the user's first click or key in any of our windows.
+final class UserInput {
+    private(set) var hasCome = false
+    private var monitor: Any?
+
+    init() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+            self?.hasCome = true
+            return event
+        }
+    }
+
+    isolated deinit { monitor.map(NSEvent.removeMonitor) }
 }

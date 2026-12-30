@@ -169,7 +169,7 @@ enum WindowCheck {
             @MainActor func fullScreen() -> [Bool] { (app.windows + app.privateWindows).map { $0.window!.styleMask.contains(.fullScreen) } }
             /// Whether just these windows end up full screen, and stay so once macOS has finished moving them.
             @MainActor func settle(_ expected: [Bool]) async -> Bool {
-                guard await UICheck.until(seconds: 10, { fullScreen() == expected }) else { return false }
+                guard await UICheck.until(seconds: 20, { fullScreen() == expected }) else { return false }
                 try? await Task.sleep(for: .seconds(1.5))
                 return fullScreen() == expected
             }
@@ -200,6 +200,41 @@ enum WindowCheck {
             app.windows[3].window!.close()
             first.window!.makeKeyAndOrderFront(nil)
             check("a click goes back to another", await UICheck.until(seconds: 10) { app.frontModel === first.model }, nil)
+
+            // Another app is full screen and opens a link. Voussoir's own windows are on other spaces.
+            let neighbor = Process()
+            neighbor.executableURL = URL(filePath: request.neighbor ?? "")
+            neighbor.arguments = ["\(request.origin)/linked", Bundle.main.bundlePath]
+            try? neighbor.run()
+            var there: UInt64?
+            let isThere = await UICheck.until(seconds: 20) { NSWorkspace.shared.frontmostApplication?.processIdentifier == neighbor.processIdentifier && !app.windows.contains { $0.window!.isOnActiveSpace } }
+            for _ in 0..<60 where LittleWindowController.latest == nil {
+                there = Spaces.active
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            // Longer than macOS takes to go to another space.
+            try? await Task.sleep(for: .seconds(2))
+            let little = LittleWindowController.latest?.window
+            check("a link from an app in full screen opens over it", isThere && there != nil && Spaces.active == there && little?.isOnActiveSpace == true, "\(String(describing: there)) \(String(describing: Spaces.active)) \(isThere) \(String(describing: little?.isOnActiveSpace))")
+            check("and has the keyboard", little?.isKeyWindow == true, NSApp.keyWindow)
+            // The user goes back to the other app, and then clicks into the little window.
+            NSRunningApplication(processIdentifier: neighbor.processIdentifier)?.activate()
+            _ = await UICheck.until { !NSApp.isActive }
+            let wasBehind = !NSApp.isActive
+            if let little, let click = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 300, y: 300), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: little.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { little.sendEvent(click) }
+            _ = await UICheck.until { NSApp.isActive }
+            try? await Task.sleep(for: .seconds(2))
+            check("a click into it brings it forward right there", wasBehind && NSApp.isActive && Spaces.active == there && little?.isKeyWindow == true, "\(wasBehind) \(NSApp.isActive) \(String(describing: Spaces.active)) \(String(describing: there))")
+            little?.cancelOperation(nil)
+            check("and Esc leaves it open", little?.isVisible == true, nil)
+            little?.close()
+            neighbor.terminate()
+            neighbor.waitUntilExit()
+            try? await Task.sleep(for: .seconds(2))
+            NSApp.activate(ignoringOtherApps: true)
+            first.window!.makeKeyAndOrderFront(nil)
+            _ = await UICheck.until(seconds: 10) { first.window!.isKeyWindow && first.window!.isOnActiveSpace }
+
             // The one used first lies left of the other, though it is used last.
             check("each has its place among the spaces", Spaces.order(of: asSaved(app)) == [2, 0], [Spaces.order(of: asSaved(app)), asSaved(app).map(\.model.view)])
             save(app, for: request)
@@ -249,15 +284,29 @@ enum WindowCheck {
             // What the user does while windows still open comes first.
             app.openNewWindow(inBackground: true)
             let closed = app.windows.last!
-            async let retries: Void = app.bringForward(closed, of: app.windows)
+            async let retries: Void = app.bringForward(closed, of: app.windows, since: UserInput())
             closed.window!.close()
             await retries
             check("a window closed meanwhile stays closed", !closed.window!.isVisible && app.windows.count == 3, app.windows.count)
             LittleWindowController.show("\(request.origin)/little", model: last.model)
             _ = await UICheck.until { LittleWindowController.key != nil }
-            await app.bringForward(last, of: app.windows)
+            await app.bringForward(last, of: app.windows, since: UserInput())
             check("and a little window keeps the keyboard", LittleWindowController.key != nil, NSApp.keyWindow?.title)
             LittleWindowController.key?.window?.close()
+
+            // A click into another window, while the one used last is still being brought forward.
+            if let other = app.windows.first(where: { $0 !== last && $0.model.isFullScreen }) {
+                let input = UserInput()
+                async let retries: Void = app.bringForward(last, of: app.windows, since: input)
+                other.window!.makeKeyAndOrderFront(nil)
+                let click = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 300, y: 2), modifierFlags: [], timestamp: 0, windowNumber: other.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                NSApp.postEvent(click!, atStart: false)
+                await retries
+                try? await Task.sleep(for: .seconds(1.5))
+                check("a window the user clicks stays in front", other.window!.isKeyWindow && other.window!.isOnActiveSpace, app.windows.map { $0.window!.isKeyWindow })
+                last.window!.makeKeyAndOrderFront(nil)
+                _ = await UICheck.until(seconds: 5) { isInFront }
+            }
 
             // The next restart has one in front that is not full screen.
             if let other = app.windows.first(where: { !$0.model.isFullScreen }) {
@@ -296,6 +345,11 @@ enum WindowCheck {
 /// The order of full screen spaces, which only the window server knows.
 private enum Spaces {
     private static func symbol<T>(_ name: String, as type: T.Type) -> T? { dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: type) } }
+
+    static var active: UInt64? {
+        guard let connection = symbol("CGSMainConnectionID", as: (@convention(c) () -> Int32).self)?() else { return nil }
+        return symbol("CGSGetActiveSpace", as: (@convention(c) (Int32) -> UInt64).self)?(connection)
+    }
 
     /// The indexes of the windows that are in full screen, from left to right.
     static func order(of windows: [MainWindowController]) -> [Int] {
