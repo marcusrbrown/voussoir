@@ -302,6 +302,8 @@ enum AgentCheck {
             page(form)?.zoom(by: nil)
 
             model.select(UUID(uuidString: form)!)
+            // A change of size stops a page that scrolls.
+            _ = await eventually { (try? await page(form)?.evaluate("innerWidth", asUser: false) as? Double).map { abs($0 - (page(form)?.view.bounds.width ?? 0)) < 20 } == true && page(form)?.view.window != nil }
             _ = await agent.call("press_key", ["id": form, "key": "PageDown"])
             check("a page in sight scrolls", await eventually { (try? await page(form)?.evaluate("scrollY", asUser: false) as? Double) ?? 0 > 100 }, nil)
             try? await Task.sleep(for: .milliseconds(400))
@@ -361,7 +363,8 @@ enum AgentCheck {
             _ = try? await page(trap)?.evaluate("void over.remove()", asUser: false)
             let profile = page(trap)!.profileID
             async let going = agent.call("click_tab", ["id": trap, "element": element("slow", in: traps)])
-            try? await Task.sleep(for: .milliseconds(900))
+            // The click has gone through, and the page it leads to takes two seconds.
+            _ = await UICheck.until(tries: 400) { page(trap)?.isLoading == true }
             allow { $0.profilesHiddenFromAgents.insert(profile) }
             let hidden = await going
             check("a tab hidden meanwhile is not told about", hidden.isError && !hidden.text.contains("late"), hidden)
