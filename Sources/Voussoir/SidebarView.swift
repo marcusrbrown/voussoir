@@ -280,7 +280,7 @@ private struct AgentMark: View {
 
     var body: some View {
         if let work = model.session.agentWork[tab.id] {
-            Image(systemName: "sparkles").foregroundStyle(.tint).symbolEffect(.pulse).help("\(work.agent) \(work.step)").accessibilityLabel("\(work.agent) \(work.step)")
+            Image(systemName: "sparkles").foregroundStyle(.tint).help("\(work.agent) \(work.step)").accessibilityLabel("\(work.agent) \(work.step)")
         } else if let agent = model.session.agentMarks[tab.id] {
             Image(systemName: "sparkles").foregroundStyle(.secondary).help("Used by \(agent)").accessibilityLabel("Used by \(agent)")
         }
