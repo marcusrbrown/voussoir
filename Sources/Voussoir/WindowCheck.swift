@@ -201,6 +201,14 @@ enum WindowCheck {
             first.window!.makeKeyAndOrderFront(nil)
             check("a click goes back to another", await UICheck.until(seconds: 10) { app.frontModel === first.model }, nil)
 
+            // A site for WebKit, which a little window goes to later.
+            let site = request.origin.replacing("127.0.0.1", with: "localhost")
+            first.model.open("\(site)/film")
+            _ = await UICheck.until { first.model.selectedTab?.title == "Page film" }
+            first.model.switchEngine()
+            _ = await UICheck.until { first.model.currentPage is WebKitPage }
+            first.model.closeSelected()
+
             // Another app is full screen and opens a link. Voussoir's own windows are on other spaces.
             let neighbor = Process()
             neighbor.executableURL = URL(filePath: request.neighbor ?? "")
@@ -214,13 +222,27 @@ enum WindowCheck {
             }
             // Longer than macOS takes to go to another space.
             try? await Task.sleep(for: .seconds(2))
-            let little = LittleWindowController.latest?.window
+            var little = LittleWindowController.latest?.window
             check("a link from an app in full screen opens over it", isThere && there != nil && Spaces.active == there && little?.isOnActiveSpace == true, "\(String(describing: there)) \(String(describing: Spaces.active)) \(isThere) \(String(describing: little?.isOnActiveSpace))")
             check("and has the keyboard", little?.isKeyWindow == true, NSApp.keyWindow)
-            // The user goes back to the other app, and then clicks into the little window.
+            // The user goes back to the other app. Then the page goes to a site in the other engine, and opens a popup.
             NSRunningApplication(processIdentifier: neighbor.processIdentifier)?.activate()
-            _ = await UICheck.until { !NSApp.isActive }
-            let wasBehind = !NSApp.isActive
+            _ = await UICheck.until { !NSApp.isActive && NSApp.keyWindow == nil }
+            @MainActor func isBehind() -> Bool { !NSApp.isActive && NSApp.keyWindow == nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == neighbor.processIdentifier }
+            let wasBehind = isBehind(), oldFrame = little?.frame
+            _ = try? await LittleWindowController.latest?.currentPage.evaluate("void (location.href = '\(site)/moved')")
+            _ = await UICheck.until { LittleWindowController.latest?.currentPage is WebKitPage }
+            try? await Task.sleep(for: .seconds(1))
+            little = LittleWindowController.latest?.window
+            check("a page that changes engine leaves the keyboard there", wasBehind && isBehind() && LittleWindowController.latest?.currentPage is WebKitPage, "\(wasBehind) \(isBehind()) \(String(describing: NSApp.keyWindow))")
+            check("and the window in its place", little?.isVisible == true && little?.isOnActiveSpace == true && little?.frame == oldFrame, little?.frame)
+            if let opener = LittleWindowController.latest {
+                _ = opener.page(opener.currentPage, popupFor: "", inBackground: true)
+                try? await Task.sleep(for: .seconds(1))
+                check("and so does a popup", LittleWindowController.latest !== opener && isBehind(), NSApp.keyWindow)
+                if LittleWindowController.latest !== opener { LittleWindowController.latest?.close() }
+            }
+            // Then the user clicks into the little window.
             if let little, let click = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 300, y: 300), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: little.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { little.sendEvent(click) }
             _ = await UICheck.until { NSApp.isActive }
             try? await Task.sleep(for: .seconds(2))

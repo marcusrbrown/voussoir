@@ -27,16 +27,19 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
     private let session: Session
     /// Where its tabs go: the window used last.
     private var model: BrowserModel { session.current }
-    private let page: Page
+    private var page: Page
+    /// The page and its title bar.
+    private var content: NSView?
     private var isAdopted = false
     /// Where ⌘O puts the page, as its button says.
     private let space: Space
 
-    static func show(_ url: String, model: BrowserModel, profileID: Profile.ID? = nil) {
-        _ = LittleWindowController(page: model.pageForLittleWindow(url, profileID: profileID), model: model)
+    static func show(_ url: String, model: BrowserModel, profileID: Profile.ID? = nil, inBackground: Bool = false) {
+        _ = LittleWindowController(page: model.pageForLittleWindow(url, profileID: profileID), model: model, takesKeys: !inBackground)
     }
 
-    private init(page: Page, model: BrowserModel) {
+    /// `takesKeys` only for what the user has just asked for: a panel gets the keyboard even while another app is in front.
+    private init(page: Page, model: BrowserModel, from opener: NSWindow? = nil, takesKeys: Bool) {
         session = model.session
         self.page = page
         space = model.workspace.space(using: page.profileID) ?? model.workspace.activeSpace
@@ -50,13 +53,39 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         super.init(window: window)
-        page.delegate = self
         window.delegate = self
+        fill()
+        // On the screen of the app that the link comes from.
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? window.screen
+        if let area = screen?.visibleFrame {
+            let size = NSSize(width: min(920, area.width), height: min(720, area.height))
+            window.setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), display: false)
+        }
+        if takesKeys {
+            window.makeKeyAndOrderFront(nil)
+            page.focus()
+        } else if let opener {
+            window.order(.below, relativeTo: opener.windowNumber)
+        } else {
+            window.orderBack(nil)
+        }
+        Self.open.insert(self)
+    }
 
+    required init?(coder: NSCoder) { nil }
+
+    /// Lays out the page, in place of the one before.
+    private func fill() {
+        guard let window else { return }
+        content?.removeFromSuperview()
+        let content = NSView(frame: window.contentView!.bounds)
+        content.autoresizingMask = [.width, .height]
+        window.contentView!.addSubview(content)
+        self.content = content
+        page.delegate = self
         let header = NSHostingView(rootView: LittleHeader(page: page, spaceName: space.name) { [weak self] in self?.adopt() })
         // It is the title bar, so it does not make room for one.
         header.safeAreaRegions = []
-        let content = window.contentView!
         for view in [header, page.view] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
@@ -72,18 +101,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
             page.view.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
         track { [weak page, weak content] in if let page, let content { CrashCover.update(page, in: content) } }
-        // On the screen of the app that the link comes from.
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? window.screen
-        if let area = screen?.visibleFrame {
-            let size = NSSize(width: min(920, area.width), height: min(720, area.height))
-            window.setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), display: false)
-        }
-        window.makeKeyAndOrderFront(nil)
-        page.focus()
-        Self.open.insert(self)
     }
-
-    required init?(coder: NSCoder) { nil }
 
     /// The page behind the key window, when that is a little window.
     static var key: LittleWindowController? { open.first { $0.window?.isKeyWindow == true } }
@@ -95,7 +113,10 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
         page.view.removeFromSuperview()
         page.view.translatesAutoresizingMaskIntoConstraints = true
         isAdopted = model.adopt(page, in: space.id)
+        // The user has just pressed ⌘O or the button here.
+        let hasUser = window?.isKeyWindow == true
         close()
+        guard hasUser else { return }
         NSApp.activate()
         (NSApp.delegate as? AppDelegate)?.showMainWindow()
     }
@@ -115,16 +136,20 @@ extension LittleWindowController: PageDelegate {
 
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
         let host = model.popupPage(openedBy: page)
-        _ = LittleWindowController(page: host, model: model)
+        _ = LittleWindowController(page: host, model: model, from: window, takesKeys: !inBackground && window?.isKeyWindow == true)
         return host
     }
 
     func page(_ page: Page, fits url: String) -> Bool { model.page(page, fits: url) }
 
     func page(_ page: Page, handsOff url: String) {
-        let next = LittleWindowController(page: model.pageForLittleWindow(url, profileID: page.profileID), model: model)
-        if let frame = window?.frame { next.window?.setFrame(frame, display: true) }
-        close()
+        // In the same window: a new one could get the keyboard while the user is in another app by now.
+        let old = page
+        self.page = model.pageForLittleWindow(url, profileID: old.profileID)
+        fill()
+        if window?.isKeyWindow == true { self.page.focus() }
+        old.delegate = nil
+        old.close()
     }
 
     func pageDidClose(_ page: Page) { close() }

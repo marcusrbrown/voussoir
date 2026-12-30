@@ -184,7 +184,7 @@ enum UICheck {
             await picture("7-second-space-light")
 
             check("other links are left for a little window", !model.route("\(origin)/other"))
-            LittleWindowController.show("\(origin)/other", model: model)
+            LittleWindowController.show("\(origin)/other", model: model, inBackground: true)
             let little = LittleWindowController.latest
             let littleWindow = little?.window
             check("which paints", await painted(little?.currentPage))
@@ -388,7 +388,7 @@ enum UICheck {
             "void Object.assign(document.createElement('a'), { href: '\(site)/linked', target: '_blank' }).click()", asUser: true)
         check("a link to a new tab has none, and changes engine", await until { model.selectedTab?.title == "Page linked" && model.currentPage is WebKitPage }, model.selectedTab)
 
-        LittleWindowController.show("\(origin)/little", model: model)
+        LittleWindowController.show("\(origin)/little", model: model, inBackground: true)
         let little = LittleWindowController.latest
         _ = await until { little?.currentPage.title == "Page little" }
         _ = try? await little?.currentPage.evaluate("void (location.href = '\(site)/moved')")
