@@ -44,6 +44,7 @@ struct SettingsView: View {
                 Toggle("Block ads with uBlock Origin", isOn: Binding { model.workspace.blocksAds } set: { model.setBlocksAds($0) })
                 Toggle("Show tooltips and link addresses", isOn: preferences.showsTips)
             }
+            if let updater = session.updater { UpdateSection(updater: updater, isOn: preferences.updatesItself) }
             Section("Today tabs") {
                 Picker("Archive after", selection: preferences.archiveAfterHours) {
                     Text("12 hours").tag(Int?(12))
@@ -75,6 +76,39 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .environment(\.showsTips, model.workspace.preferences.showsTips)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in isDefault = AppDelegate.isDefaultBrowser }
+    }
+}
+
+private struct UpdateSection: View {
+    let updater: Updater
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Section {
+            Toggle("Keep Voussoir up to date", isOn: $isOn)
+            LabeledContent {
+                if updater.isReady { Button("Restart Now") { updater.restart() } }
+                Button("Check Now") { updater.check(byUser: true) }.disabled(updater.isBusy)
+            } label: {
+                Text(status).fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            Text("Updates")
+        } footer: {
+            Text("Voussoir asks GitHub every four hours, and builds a new version on this Mac once it has passed its checks.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var status: String {
+        switch updater.phase {
+        case .checking: "Asking GitHub…"
+        case .building: "Building the new version. This takes a few minutes, and you can go on working."
+        case _ where updater.isReady: "A new version is ready. It is installed when you restart or quit Voussoir."
+        case .idle, .ready: "Build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")"
+        case .current: "This is the newest version."
+        case .testBuild: "This is a test build, which stays until you choose Check Now."
+        case .failed(let problem): "Could not update. \(problem)"
+        }
     }
 }
 

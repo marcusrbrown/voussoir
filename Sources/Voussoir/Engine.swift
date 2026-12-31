@@ -49,11 +49,15 @@ enum Engine {
 
     /// Quits, and starts this app again once it is gone.
     static func relaunch() {
+        openWhenGone()
+        quit()
+    }
+
+    static func openWhenGone() {
         let waiter = Process()
         waiter.executableURL = URL(filePath: "/bin/sh")
         waiter.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec open \"$1\"", "\(getpid())", Bundle.main.bundlePath]
         try? waiter.run()
-        quit()
     }
 
     static func quit() { CraEngineRuntime.closeAllBrowsersAndQuit() }

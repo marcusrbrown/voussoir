@@ -10,6 +10,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var linkSpaceID: Space.ID?
     /// Whether tabs and buttons explain themselves under the pointer, and links show their address.
     public var showsTips = true
+    /// Whether a copy that can update itself looks for updates.
+    public var updatesItself = true
     /// Whether agents on this Mac can use the tabs, and the profiles they never see.
     public var allowsAgents = false
     public var profilesHiddenFromAgents: Set<Profile.ID> = []
@@ -26,6 +28,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         archiveAfterHours = try saved.decodeIfPresent(Int.self, forKey: .archiveAfterHours)
         linkSpaceID = try saved.decodeIfPresent(Space.ID.self, forKey: .linkSpaceID)
         showsTips = try saved.decodeIfPresent(Bool.self, forKey: .showsTips) ?? showsTips
+        updatesItself = try saved.decodeIfPresent(Bool.self, forKey: .updatesItself) ?? updatesItself
         allowsAgents = try saved.decodeIfPresent(Bool.self, forKey: .allowsAgents) ?? allowsAgents
         profilesHiddenFromAgents = try saved.decodeIfPresent(Set<Profile.ID>.self, forKey: .profilesHiddenFromAgents) ?? []
         agentsMayAct = try saved.decodeIfPresent(Bool.self, forKey: .agentsMayAct) ?? agentsMayAct

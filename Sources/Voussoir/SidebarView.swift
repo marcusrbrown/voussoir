@@ -42,6 +42,7 @@ struct SidebarView: View {
             }
             .scrollIndicators(.never)
             .id(space.id)
+            if let updater = model.session.updater, updater.isReady { UpdateRow(updater: updater) }
             SpaceSwitcher(model: model)
         }
         .font(.system(size: 13))
@@ -561,6 +562,25 @@ func copyToPasteboard(_ text: String) {
 }
 
 // MARK: Bottom
+
+private struct UpdateRow: View {
+    let updater: Updater
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.app").foregroundStyle(.secondary)
+            Text("Update ready").lineLimit(1)
+            Spacer(minLength: 4)
+            Button("Restart") { updater.restart() }.controlSize(.small)
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .frame(height: 34)
+        .background(.primary.opacity(0.08), in: .rect(cornerRadius: 9, style: .continuous))
+        .padding(.horizontal, 8)
+        .tip("Voussoir installs it when you restart or quit")
+    }
+}
 
 private struct SpaceSwitcher: View {
     let model: BrowserModel
