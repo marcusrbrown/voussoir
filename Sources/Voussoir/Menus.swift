@@ -59,6 +59,11 @@ enum Menus {
         var model: BrowserModel { app.frontModel! }
         /// For what a private window has no part in.
         var main: BrowserModel { app.model! }
+        let restoreOrder = command("Restore Window Order", isOn: { app.canRestoreOrder ? false : nil }) { app.restoreOrder() }
+        restoreOrder.toolTip = """
+            Puts full screen windows back between those of other apps, where they were when you last quit Voussoir. The Dock restarts, which can bring back minimized windows.
+            Not available while they are there already, or when Voussoir does not know their places yet.
+            """
         /// The page the user is looking at: a little window's when that is in front.
         func page() -> Page? { LittleWindowController.key?.currentPage ?? model.frontPage }
 
@@ -168,6 +173,7 @@ enum Menus {
         menu("Window", [
             system("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             command("Main Window", "0", [.command, .option]) { app.showMainWindow() },
+            restoreOrder,
         ])
         NSApp.mainMenu = bar
         NSApp.windowsMenu = bar.items.last?.submenu

@@ -136,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let last = main
         for (controller, view) in zip(windows, views) {
             if let place = view.place { controller.returnToPlace(place) }
+            controller.oldPlace = view.spacePlace
         }
         if inBackground {
             windows.forEach { $0.window?.orderBack(nil) }
@@ -152,6 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // One without a record of its place. One after another, as macOS refuses a second while it moves the first.
                     for controller in fullScreen where !controller.isInFullScreen { await controller.enterFullScreen() }
                     if let last { await bringForward(last, of: opened, since: input) }
+                    rowsAtLaunch = Dictionary(Spaces.displays.map { ($0.id, $0.names) }) { first, _ in first }
                 }
             }
         }
@@ -178,6 +180,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             steady = 0
             window.makeKeyAndOrderFront(nil)
         }
+    }
+
+    /// Each display's spaces after the start, by the display's identifier. Nil until macOS has finished with the windows.
+    private(set) var rowsAtLaunch: [String: [String]]?
+
+    /// The display's spaces with those of our full screen windows where they were before the last restart.
+    private func oldRow(of display: Spaces.Display) -> [String] {
+        SpaceOrder.restored(display.names, windows: windows.compactMap { controller in
+            guard controller.isInFullScreen, let window = controller.window, let old = controller.oldPlace, let name = display.name(of: window) else { return nil }
+            return (old, name)
+        })
+    }
+
+    /// The displays where they are elsewhere now.
+    private var oldOrders: [(display: Spaces.Display, names: [String])] {
+        Spaces.displays.map { ($0, oldRow(of: $0)) }.filter { $0.display.names != $0.names }
+    }
+
+    /// For the saved file. The old order stays for as long as nobody has moved anything, so that it outlasts another restart: one for
+    /// all windows, those opened since included.
+    func placeToSave(of controller: MainWindowController) -> SpacePlace? {
+        for display in Spaces.displays {
+            guard let name = controller.window.flatMap(display.name) else { continue }
+            let isUntouched = rowsAtLaunch.map { SpaceOrder.agree($0[display.id] ?? [], display.names) } ?? true
+            return SpacePlace(name: name, row: isUntouched ? oldRow(of: display) : display.names)
+        }
+        return controller.oldPlace
+    }
+
+    var canRestoreOrder: Bool { Spaces.canArrange && !oldOrders.isEmpty }
+    func restoreOrder() {
+        Spaces.arrange(oldOrders)
+        for controller in windows { controller.oldPlace = nil }
     }
 
     func showMainWindow() { mainWindow?.makeKeyAndOrderFront(nil) }

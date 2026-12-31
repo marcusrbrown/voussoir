@@ -311,11 +311,95 @@ enum WindowCheck {
         model.closeSelected()
     }
 
-    private struct FullScreenState: Codable { let views: [WindowView], order: [Int] }
+    private struct FullScreenState: Codable { let views: [WindowView], row: [String] }
+
+    /// The order to go back to. Not there when this Mac's spaces are not fit for it.
+    private static func orderFile(_ request: CheckRequest) -> URL { request.folder.appending(path: "window-order.json") }
+    private static var isMachine: Bool { ProcessInfo.processInfo.environment["CI"] != nil }
+
+    /// Two full screen windows with another app's between them. The user quits then.
+    static func runOrder(_ request: CheckRequest, app: AppDelegate) {
+        try? FileManager.default.removeItem(at: orderFile(request))
+        Task {
+            let first = app.windows[0]
+            await first.enterFullScreen()
+            let between = Process()
+            between.executableURL = URL(filePath: request.neighbor ?? "")
+            try? between.run()
+            _ = await UICheck.until(seconds: 20) { Spaces.row(of: app.windows).last == "-" && NSWorkspace.shared.frontmostApplication?.processIdentifier == between.processIdentifier }
+            try? await Task.sleep(for: .seconds(2))
+            NSApp.activate(ignoringOtherApps: true)
+            first.window!.makeKeyAndOrderFront(nil)
+            _ = await UICheck.until(seconds: 10) { first.window!.isKeyWindow && first.window!.isOnActiveSpace }
+            try? await Task.sleep(for: .seconds(1))
+            app.openNewWindow()
+            _ = await UICheck.until(seconds: 20) { Set(Spaces.row(of: app.windows)).isSuperset(of: ["0", "1"]) }
+            try? await Task.sleep(for: .seconds(2))
+            var row: [String] { Spaces.row(of: app.windows) }
+            // Another desktop or display makes for another row. Nothing is moved there.
+            guard Spaces.displays.count == 1, row.count == 4, let display = Spaces.displays.first, let one = row.firstIndex(of: "0"), let two = row.firstIndex(of: "1") else {
+                print("\(isMachine ? "FAIL" : "SKIP") the order of windows: it takes one display with one desktop: \(row)")
+                print("DONE failures=\(isMachine ? 1 : 0)")
+                return NSApp.terminate(nil)
+            }
+            // Where macOS put them differs. The user drags them there in Mission Control.
+            let wanted = ["-", "0", "-", "1"]
+            if row != wanted {
+                var others = display.names.enumerated().filter { ![one, two].contains($0.offset) }.map(\.element)
+                others.insert(display.names[one], at: 1)
+                Spaces.arrange([(display, others + [display.names[two]])])
+                try? await Task.sleep(for: .seconds(6))
+            }
+            let isThere = row == wanted
+            print("\(isThere ? "PASS" : "FAIL") another app's window is between two of ours: \(row)")
+            if isThere { try? JSONEncoder().encode(row).write(to: orderFile(request)) }
+            print("DONE failures=\(isThere ? 0 : 1)")
+            NSApp.terminate(nil)
+        }
+        UICheck.limit()
+    }
+
+    /// The Dock restarts here, which can upset what comes after it, so nothing does.
+    static func runOrderAgain(_ request: CheckRequest, app: AppDelegate) {
+        Task {
+            var failures = 0
+            func check(_ name: String, _ passed: Bool, _ detail: Any?) {
+                if !passed { failures += 1 }
+                print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "nil")")")
+            }
+            guard let old = try? JSONDecoder().decode([String].self, from: Data(contentsOf: orderFile(request))) else {
+                print("\(isMachine ? "FAIL" : "SKIP") the order of windows: there is none to go back to")
+                print("DONE failures=\(isMachine ? 1 : 0)")
+                return NSApp.terminate(nil)
+            }
+            var row: [String] { Spaces.row(of: app.windows) }
+            _ = await UICheck.until(seconds: 20) { app.rowsAtLaunch != nil }
+            // Now and then macOS gets it right by itself.
+            let isRight = row == old
+            if isRight { print("SKIP moving them back: macOS has put them there") }
+            check("the command is there when they are not where they were", app.windows.count == 2 && old.count == 4 && app.canRestoreOrder == !isRight, "\(row) \(old)")
+            let names = app.windows.map { controller in Spaces.displays.lazy.compactMap { $0.name(of: controller.window!) }.first }
+            let saved = app.windows.map { $0.model.savedView.spacePlace?.row.map { name in names.firstIndex(of: name).map(String.init) ?? "-" } }
+            check("another restart would still know where", saved == [old, old], saved)
+            let dock = Spaces.dock
+            app.restoreOrder()
+            if !isRight { check("the Dock restarts", await UICheck.until(seconds: 20) { Spaces.dock != nil && Spaces.dock != dock }, dock) }
+            try? await Task.sleep(for: .seconds(4))
+            check("Restore Window Order puts them there", row == old && !app.canRestoreOrder, "\(row) \(old)")
+            check("still in full screen", app.windows.allSatisfy { $0.window!.styleMask.contains(.fullScreen) }, nil)
+            if ProcessInfo.processInfo.environment["CI"] != nil {
+                let seen = await Spaces.walk(app.windows)
+                check("also for ⌃→", seen == old, seen)
+            }
+            print("DONE failures=\(failures)")
+            NSApp.terminate(nil)
+        }
+        UICheck.limit()
+    }
 
     private static func save(_ app: AppDelegate, for request: CheckRequest) {
         let windows = asSaved(app)
-        try? JSONEncoder().encode(FullScreenState(views: windows.map(\.model.view), order: Spaces.order(of: windows))).write(to: file(request))
+        try? JSONEncoder().encode(FullScreenState(views: windows.map(\.model.view), row: Spaces.row(of: windows))).write(to: file(request))
     }
 
     /// The windows by when they were used, which is how a restart opens them.
@@ -341,7 +425,7 @@ enum WindowCheck {
             try? await Task.sleep(for: .seconds(1.5))
             check("a restart brings back what was open", views.count == 3 && now == views, [now, views])
             check("full screen where it was", fullScreen == views.map(\.isFullScreen) && fullScreen.count { $0 } == 2, fullScreen)
-            check("in the same place among the spaces", Spaces.order(of: app.windows) == state?.order, [Spaces.order(of: app.windows), state?.order])
+            check("in the same place among the spaces", Spaces.order(of: app.windows) == state?.row.compactMap(Int.init), "\(Spaces.row(of: app.windows)) \(state?.row ?? [])")
             let last = app.windows.last!
             var isInFront: Bool { last.window!.isKeyWindow && last.window!.isOnActiveSpace && app.frontModel === last.model }
             _ = await UICheck.until(seconds: 5) { isInFront }
@@ -408,34 +492,48 @@ enum WindowCheck {
     }
 }
 
-/// The order of full screen spaces, which only the window server knows.
-private enum Spaces {
-    private static func symbol<T>(_ name: String, as type: T.Type) -> T? { dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: type) } }
+/// What only checks ask.
+extension Spaces {
+    static var dock: pid_t? { NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier }
 
     static var active: UInt64? {
-        guard let connection = symbol("CGSMainConnectionID", as: (@convention(c) () -> Int32).self)?() else { return nil }
-        return symbol("CGSGetActiveSpace", as: (@convention(c) (Int32) -> UInt64).self)?(connection)
+        typealias Ask = @convention(c) (Int32) -> UInt64
+        guard let connection = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGSMainConnectionID").map({ unsafeBitCast($0, to: (@convention(c) () -> Int32).self) })?() else { return nil }
+        return dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGSGetActiveSpace").map { unsafeBitCast($0, to: Ask.self)(connection) }
+    }
+
+    /// The spaces from left to right: the index of the window that has it in full screen, or a dash. Empty when a window's is unknown.
+    static func row(of windows: [MainWindowController]) -> [String] {
+        var labels: [UInt64: String] = [:]
+        for (index, controller) in windows.enumerated() where controller.window!.styleMask.contains(.fullScreen) {
+            guard let id = id(of: controller.window!) else { return [] }
+            labels[id] = "\(index)"
+        }
+        let all = displays.flatMap(\.spaces).map(\.id)
+        return labels.keys.allSatisfy(all.contains) ? all.map { labels[$0] ?? "-" } : []
     }
 
     /// The indexes of the windows that are in full screen, from left to right.
-    static func order(of windows: [MainWindowController]) -> [Int] {
-        guard let connection = symbol("CGSMainConnectionID", as: (@convention(c) () -> Int32).self)?(),
-              let all = symbol("CGSCopyManagedDisplaySpaces", as: (@convention(c) (Int32) -> Unmanaged<CFArray>?).self)?(connection)?.takeRetainedValue() as? [[String: Any]],
-              let spaces = symbol("CGSCopySpacesForWindows", as: (@convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?).self) else { return [] }
-        let ordered = all.flatMap { $0["Spaces"] as? [[String: Any]] ?? [] }.compactMap { $0["id64"] as? Int }
-        var isComplete = true
-        let places = windows.indices.compactMap { index -> (index: Int, place: Int)? in
-            let window = windows[index].window!
-            guard window.styleMask.contains(.fullScreen) else { return nil }
-            // 7: on any space, in front or not.
-            let found = spaces(connection, 7, [window.windowNumber] as CFArray)?.takeRetainedValue() as? [Int]
-            guard let place = found?.first.flatMap({ ordered.firstIndex(of: $0) }) else {
-                isComplete = false
-                return nil
-            }
-            return (index, place)
+    static func order(of windows: [MainWindowController]) -> [Int] { row(of: windows).compactMap(Int.init) }
+
+    /// The same as the user goes through them with ⌃→, which follows the Dock's order. Needs a permission that GitHub's machines have.
+    static func walk(_ windows: [MainWindowController]) async -> [String] {
+        @MainActor func press(_ key: Int) async {
+            let script = Process()
+            script.executableURL = URL(filePath: "/usr/bin/osascript")
+            script.arguments = ["-e", "tell application \"System Events\" to key code \(key) using control down"]
+            try? script.run()
+            try? await Task.sleep(for: .seconds(1.2))
         }
-        return !isComplete ? [] : places.sorted { $0.place < $1.place }.map(\.index)
+        let all = displays.flatMap(\.spaces).map(\.id), row = row(of: windows)
+        for _ in all { await press(123) }
+        var seen: [Int] = []
+        for _ in 0...all.count {
+            guard let at = active.flatMap(all.firstIndex), at != seen.last else { break }
+            seen.append(at)
+            await press(124)
+        }
+        return seen.map { row.indices.contains($0) ? row[$0] : "?" }
     }
 }
 #endif

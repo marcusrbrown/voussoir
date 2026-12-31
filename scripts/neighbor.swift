@@ -1,5 +1,6 @@
 // Another app for scripts/check-app.sh --full-screen: goes full screen, then opens a link in Voussoir, as a chat app would.
-// Usage: neighbor <link> <Voussoir.app>
+// Without a link it only stays there.
+// Usage: neighbor [<link> <Voussoir.app>]
 import AppKit
 
 @MainActor final class Neighbor: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -21,6 +22,7 @@ import AppKit
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
+        guard CommandLine.arguments.count > 2 else { return }
         Task {
             try? await Task.sleep(for: .seconds(4))
             _ = try? await NSWorkspace.shared.open(

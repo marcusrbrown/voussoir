@@ -20,7 +20,7 @@ A small, open-source, Mac-native browser to replace Arc. A voussoir is one of th
 - Chrome extensions, Manifest V2 included, with toolbar buttons
 - Ad blocking with uBlock Origin
 - Netflix, Spotify, Disney+ and other protected streaming, in tabs drawn by WebKit
-- Several windows on the same tabs, which come back after a restart
+- Several windows on the same tabs, which come back after a restart. **Window > Restore Window Order** puts full screen ones back between those of other apps, which restarts the Dock
 - Private windows, with ad blocking, that leave no tabs, history or logins behind
 - A local API for agents: use tabs over MCP, and click and type in them, once you allow it
 - Downloads that go straight to the Downloads folder, in a list that is kept between launches

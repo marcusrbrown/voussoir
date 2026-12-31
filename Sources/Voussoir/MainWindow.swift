@@ -36,7 +36,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         model.recordPlace = { [weak self] in
             // One that is closed, or full screen only for a video, comes back on the desktop.
             guard let self, let window = self.window, window.isVisible, !enteredForPage else { return nil }
-            return WindowPlace.record(of: window)
+            return (WindowPlace.record(of: window), isInFullScreen ? app.placeToSave(of: self) : nil)
         }
 
         track { [weak self] in
@@ -99,6 +99,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowDidMove(_ notification: Notification) { noteFrame() }
     func windowDidResize(_ notification: Notification) { noteFrame() }
     private func noteFrame() { if let window, !isInFullScreen { model.frame = window.frame } }
+
+    /// Where its full screen space was before the last restart.
+    var oldPlace: SpacePlace?
 
     /// Goes back to the desktop or full screen space the window was on.
     func returnToPlace(_ record: Data) {
