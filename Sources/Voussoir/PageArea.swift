@@ -62,7 +62,7 @@ final class PageArea: NSView {
             if let glance {
                 addSubview(glance)
                 glance.appear()
-                announce("Link opened over the page")
+                announce("A link is open over this page")
                 // From the page below. Not from the command bar or the sidebar.
                 if let window, let holder = window.firstResponder, holder === window || (holder as? NSView)?.isDescendant(of: self) == true { model.focusPage() }
             }

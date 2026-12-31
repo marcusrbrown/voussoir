@@ -143,7 +143,7 @@ enum AccessibilityCheck {
 
             announced = []
             model.page(model.currentPage!, opensWindow: "\(request.origin)/next", .glance)
-            check("a glance is announced", await UICheck.until { announced == ["Link opened over the page"] }, announced)
+            check("a glance is announced", await UICheck.until { announced == ["A link is open over this page"] }, announced)
             let isRead = await UICheck.until(seconds: 15) { all().contains { [$0.label, $0.value].contains("This page is next") } }
             check("and is all there is to read there", isRead && find("AXButton", "Save it") == nil && find("AXButton", "Close") != nil && find("AXButton", "Open as Tab") != nil, all().map(\.line).joined(separator: "\n"))
             model.closeGlance()
