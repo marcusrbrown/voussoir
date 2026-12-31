@@ -101,9 +101,10 @@ enum PrivateCheck {
             let bothDone = await UICheck.until(seconds: 30) { !main.downloads.isRunning && !second.downloads.isRunning }
             check("so its window waits for it", bothDone && ChromiumPage.canStopDownloads(in: second.downloads), second.downloads.items)
 
-            // What could keep the session alive: downloads, and a page that asks before it closes.
+            // What could keep the session alive: downloads, and a page that asks before it closes. They must not finish by themselves
+            // before the windows close, on a slow machine either.
             for (model, address) in [(second!, request.origin), (first!, site)] {
-                model.open("\(address)/slow?only-in-private")
+                model.open("\(address)/slower?only-in-private")
                 let inWebKit = model.currentPage is WebKitPage, window = app.privateWindows.first { $0.model === model }?.window
                 if inWebKit, await UICheck.until({ window?.attachedSheet != nil }), let sheet = window?.attachedSheet {
                     window?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
