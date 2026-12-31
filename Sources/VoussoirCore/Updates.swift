@@ -24,13 +24,13 @@ public enum Updates {
         }?.head_sha
     }
 
-    /// From GitHub's comparison of the copy's own commit with the newest one.
-    public static func relation(in comparison: Data) throws -> Relation {
-        struct Answer: Decodable { let status: String }
-        return switch try JSONDecoder().decode(Answer.self, from: comparison).status {
-        case "ahead": .behind
-        case "identical", "behind": .current
-        default: .elsewhere
-        }
+    /// From GitHub's comparisons of the copy's own commit with the tip of main, and with the newest commit that has passed. The
+    /// second alone would take a branch on top of that one for a newer main.
+    public static func relation(toMain main: Data, toNewest newest: Data) throws -> Relation {
+        let toMain = try JSONDecoder().decode(Comparison.self, from: main).status
+        guard toMain == "ahead" || toMain == "identical" else { return .elsewhere }
+        return try JSONDecoder().decode(Comparison.self, from: newest).status == "ahead" ? .behind : .current
     }
+
+    private struct Comparison: Decodable { let status: String }
 }

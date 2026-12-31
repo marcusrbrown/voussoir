@@ -93,8 +93,9 @@ import Testing
     #expect(window.isValid && workspace.space(window.activeSpaceID) == nil)
 }
 
-@Test func theChoiceAboutTooltipsIsKept() throws {
+@Test func theChoicesAboutTooltipsAndUpdatesAreKept() throws {
     var preferences = Preferences()
-    preferences.showsTips = false
+    #expect(preferences.showsTips && preferences.updatesItself)
+    (preferences.showsTips, preferences.updatesItself) = (false, false)
     #expect(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(preferences)) == preferences)
 }

@@ -38,13 +38,14 @@ final class Updater {
     @ObservationIgnored private var isRestarting = false
     @ObservationIgnored private let source: Source
     @ObservationIgnored private let folder: URL
-    @ObservationIgnored private let own: (commit: String, build: Int)
+    /// The commit this copy was built from.
+    @ObservationIgnored private let own: String
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var isOn: () -> Bool = { false }
 
     /// Nil for a copy that this Mac can't make another one like.
     init?(source: Source?, paths: AppPaths) {
-        guard let source, let own = Self.info(of: Bundle.main.bundleURL) else { return nil }
+        guard let source, let own = Self.commit(of: Bundle.main.bundleURL) else { return nil }
         self.source = source
         self.own = own
         folder = paths.root.appending(path: "Updates", directoryHint: .isDirectory)
@@ -85,6 +86,7 @@ final class Updater {
         case .current: return .current
         case .elsewhere where !byUser: return .testBuild
         case .behind, .elsewhere:
+            guard canBeReplaced else { throw Problem("Voussoir can't replace itself where it is now. Move it to the Applications folder.") }
             phase = .building
             try await build(newest)
             return .ready
@@ -92,10 +94,10 @@ final class Updater {
     }
 
     private func relation(to newest: String) async throws -> Updates.Relation {
-        if own.commit == newest { return .current }
+        if own == newest { return .current }
         // GitHub does not know a commit that was never pushed.
-        guard Updates.isCommit(own.commit), let comparison = try await ask("compare/\(own.commit)...\(newest)") else { return .elsewhere }
-        return try Updates.relation(in: comparison)
+        guard Updates.isCommit(own), let toMain = try await ask("compare/\(own)...main"), let toNewest = try await ask("compare/\(own)...\(newest)") else { return .elsewhere }
+        return try Updates.relation(toMain: toMain, toNewest: toNewest)
     }
 
     /// Nil when there is no such thing.
@@ -138,26 +140,39 @@ final class Updater {
         guard status == 0 else { throw Problem("The build failed. \(log.path) says why.") }
 
         let built = folder.appending(path: "built/Voussoir.app"), requirement = source.requirement
-        guard Self.info(of: built)?.commit == commit else { throw Problem("The build is not the version it should be.") }
+        guard Self.commit(of: built) == commit else { throw Problem("The build is not the version it should be.") }
         guard await Self.isValid(built, requirement) else { throw Problem("The new version is not signed like this one.") }
         staged = nil
         try? FileManager.default.removeItem(at: ready.deletingLastPathComponent())
         try FileManager.default.createDirectory(at: ready.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(Errand(place: Bundle.main.bundlePath, from: own, to: commit)).write(to: errand)
         try FileManager.default.moveItem(at: built, to: ready)
         staged = (ready, commit)
     }
 
     private var ready: URL { folder.appending(path: "ready/Voussoir.app") }
 
+    /// Which copy the update is for. Others can share the data folder.
+    private struct Errand: Codable { let place, from, to: String }
+    private var errand: URL { folder.appending(path: "ready/errand.json") }
+
     /// An update that the last quit did not install is still good. What it has replaced is not needed any more.
     private func resume() async {
-        guard let info = Self.info(of: ready) else { return }
-        if info.build > own.build, await Self.isValid(ready, source.requirement) {
-            staged = (ready, info.commit)
+        guard let errand = try? JSONDecoder().decode(Errand.self, from: Data(contentsOf: errand)), errand.place == Bundle.main.bundlePath else { return }
+        if errand.from == own, Self.commit(of: ready) == errand.to, await Self.isValid(ready, source.requirement) {
+            staged = (ready, errand.to)
             if !isBusy { phase = .ready }
         } else {
             try? FileManager.default.removeItem(at: ready.deletingLastPathComponent())
         }
+    }
+
+    /// Changing places takes one volume, and a folder that is the user's to write in.
+    private var canBeReplaced: Bool {
+        let app = Bundle.main.bundleURL
+        func volume(_ url: URL) -> NSObjectProtocol? { try? url.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier }
+        guard let here = volume(app), let there = volume(folder.deletingLastPathComponent()) else { return false }
+        return here.isEqual(there) && FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path)
     }
 
     // MARK: Installing
@@ -180,11 +195,10 @@ final class Updater {
 
     // MARK: Copies
 
-    /// The commit and number that scripts/build-app.sh gave a copy.
-    private static func info(of app: URL) -> (commit: String, build: Int)? {
-        guard let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist")), let commit = info["VoussoirCommit"] as? String, !commit.isEmpty,
-              let build = (info["CFBundleVersion"] as? String).flatMap(Int.init) else { return nil }
-        return (commit, build)
+    /// The one that scripts/build-app.sh gave a copy.
+    private static func commit(of app: URL) -> String? {
+        let commit = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))?["VoussoirCommit"] as? String
+        return commit?.isEmpty == false ? commit : nil
     }
 
     @concurrent private nonisolated static func isValid(_ app: URL, _ requirement: String) async -> Bool {

@@ -19,9 +19,10 @@ addEventListener('keydown', () => { if (event.key == 'Enter') note('enter') });
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        # In GitHub's place, for the check of updates: /github/<newest commit>/<how it compares with the app's>/...
+        # In GitHub's place, for the check of updates: /github/<newest commit>/<how main and that one compare with the app's>/...
         if self.path.startswith("/github/"):
-            _, _, commit, status, *rest = self.path.split("/")
+            _, _, commit, both, *rest = self.path.split("/")
+            status = both.split("-")[0 if self.path.endswith("...main") else -1]
             run = {"head_sha": commit, "head_branch": "main", "event": "push", "conclusion": "success"}
             body = json.dumps({"workflow_runs": [run]} if rest[0] == "actions" else {"status": status}).encode()
             self.send_response(404 if rest[0] == "compare" and status == "unknown" else 200)

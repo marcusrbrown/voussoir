@@ -22,8 +22,13 @@ import Testing
         #expect(Updates.isCommit(one) && !Updates.isCommit(one + "-changed") && !Updates.isCommit("a1b2c3d") && !Updates.isCommit(one + "\n"))
     }
 
-    @Test(arguments: [("ahead", Updates.Relation.behind), ("identical", .current), ("behind", .current), ("diverged", .elsewhere)])
-    func aCopyKnowsWhereItStands(status: String, relation: Updates.Relation) throws {
-        #expect(try Updates.relation(in: Data(#"{"status":"\#(status)","files":[]}"#.utf8)) == relation)
+    @Test(arguments: [
+        ("ahead", "ahead", Updates.Relation.behind), ("ahead", "behind", .current), ("identical", "behind", .current),
+        // A branch on top of the newest commit, and one from further back.
+        ("behind", "behind", .elsewhere), ("diverged", "ahead", .elsewhere), ("diverged", "diverged", .elsewhere),
+    ])
+    func aCopyKnowsWhereItStands(main: String, newest: String, relation: Updates.Relation) throws {
+        func answer(_ status: String) -> Data { Data(#"{"status":"\#(status)","files":[]}"#.utf8) }
+        #expect(try Updates.relation(toMain: answer(main), toNewest: answer(newest)) == relation)
     }
 }

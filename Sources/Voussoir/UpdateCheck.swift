@@ -29,15 +29,16 @@ enum UpdateCheck {
             }
 
             check("this copy was built from another commit", !request.upstream.commit.isEmpty && Bundle.main.infoDictionary?["VoussoirCommit"] as? String != request.upstream.commit, nil)
-            var updater = await look("behind")
-            check("a copy ahead of main stays", updater.phase == .current && !updater.isReady, updater.phase)
-            for status in ["diverged", "unknown"] {
+            var updater = await look("ahead-behind", byUser: true)
+            check("a copy from main that is newer than what has passed stays", updater.phase == .current && !updater.isReady, updater.phase)
+            for status in ["behind-behind", "diverged", "unknown"] {
                 updater = await look(status)
                 check("so does a test build, \(status)", updater.phase == .testBuild && !updater.isReady, updater.phase)
             }
             check("nothing is built for them", !FileManager.default.fileExists(atPath: folder.path), nil)
 
-            updater = await look("ahead", signedAs: "someone.else")
+            // A test build on top of main, and the user asks.
+            updater = await look("behind-behind", signedAs: "someone.else", byUser: true)
             let isRefused = if case .failed(let problem) = updater.phase { problem.contains("signed") } else { false }
             check("a version signed by someone else is refused", isRefused && !updater.isReady, updater.phase)
             await picture(app, "23-update-failed", request)
@@ -53,7 +54,16 @@ enum UpdateCheck {
             let now = try? folder.appending(path: "ready/Voussoir.app").resourceValues(forKeys: [.creationDateKey]).creationDate
             check("only once", updater.phase == .ready && now == built && built != nil, updater.phase)
 
-            // After a quit that did not install it.
+            // After a quit that did not install it. First as a copy in another place.
+            let errand = folder.appending(path: "ready/errand.json"), own = try! Data(contentsOf: errand)
+            var other = try! JSONSerialization.jsonObject(with: own) as! [String: String]
+            other["place"] = "/Applications/Other.app"
+            try! JSONSerialization.data(withJSONObject: other).write(to: errand)
+            let elsewhere = make(request, comparison: "ahead", paths: paths)
+            elsewhere.start { false }
+            try? await Task.sleep(for: .seconds(3))
+            check("another copy leaves it alone", !elsewhere.isReady && FileManager.default.fileExists(atPath: folder.appending(path: "ready/Voussoir.app").path), elsewhere.phase)
+            try! own.write(to: errand)
             let next = make(request, comparison: "ahead", paths: paths)
             session.updater = next
             next.start { false }
