@@ -164,6 +164,8 @@ enum Menus {
             command("Next Tab", down, [.command, .option]) { model.step(by: 1) },
             command("Previous Tab", up, [.command, .option]) { model.step(by: -1) },
             .separator(),
+            command("Move Tab Up", up, [.command, .option, .shift]) { model.selectedTab.map { model.shift($0.id, by: -1) } },
+            command("Move Tab Down", down, [.command, .option, .shift]) { model.selectedTab.map { model.shift($0.id, by: 1) } },
             command("Pin or Unpin Tab", "d") { model.selectedTab.map { model.togglePin($0.id) } },
             command("New Folder") { model.addFolder() },
             command("Stop Agents", ".", [.command, .option], isOn: { main.workspace.preferences.agentsMayAct ? false : nil }) { main.stopAgents() },

@@ -189,6 +189,22 @@ extension Workspace {
         return true
     }
 
+    /// Moves a row, or the split that a tab is in, one place up or down among those beside it.
+    @discardableResult
+    public mutating func shift(_ id: UUID, by offset: Int) -> Bool {
+        let row = split(with: id)?.id ?? id
+        switch section(of: row) {
+        case .favorites(let profileID):
+            let index = profiles.firstIndex { $0.id == profileID }!
+            guard let from = profiles[index].favorites.firstIndex(where: { $0.id == row }), profiles[index].favorites.indices.contains(from + offset) else { return false }
+            profiles[index].favorites.swapAt(from, from + offset)
+            return true
+        case .pinned(let spaceID): return spaces[spaces.firstIndex { $0.id == spaceID }!].pinned.shift(row, by: offset)
+        case .today(let spaceID): return spaces[spaces.firstIndex { $0.id == spaceID }!].today.shift(row, by: offset)
+        case nil: return false
+        }
+    }
+
     private mutating func take(_ id: UUID, from section: Section) -> Node? {
         switch section {
         case .favorites(let profileID):
@@ -386,6 +402,14 @@ extension [Node] {
 
     func tab(_ id: Tab.ID) -> Tab? { lazy.flatMap(\.tabs).first { $0.id == id } }
 
+    /// All folders, each before those inside it.
+    public var folders: [Folder] {
+        flatMap { node -> [Folder] in
+            guard case .folder(let folder) = node else { return [] }
+            return [folder] + folder.children.folders
+        }
+    }
+
     func split(with id: Tab.ID) -> Split? {
         for node in self {
             switch node {
@@ -431,6 +455,15 @@ extension [Node] {
             guard case .folder(var folder) = nodes[index], folder.id == id else { return nil }
             change(&folder)
             nodes[index] = .folder(folder)
+            return true
+        } ?? false
+    }
+
+    mutating func shift(_ id: UUID, by offset: Int) -> Bool {
+        first { nodes, index in
+            guard nodes[index].id == id else { return nil }
+            guard nodes.indices.contains(index + offset) else { return false }
+            nodes.swapAt(index, index + offset)
             return true
         } ?? false
     }

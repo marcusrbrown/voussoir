@@ -114,7 +114,8 @@ private struct GlanceButtons: View {
 
     private func button(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
         IconButton(symbol, help: help, size: 30, action: action)
-            .background(.regularMaterial, in: .circle)
+            .backdrop(.circle)
+            .edge(.circle)
             .clipShape(.circle)
     }
 }

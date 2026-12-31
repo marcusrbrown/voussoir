@@ -10,6 +10,7 @@ final class PageArea: NSView {
     private var order: [Tab.ID] = []
     private var split: Split?
     private var dragged: (gap: Int, fractions: [Double])?
+    private var gaps: [Gap] = []
     private lazy var empty = {
         let host = NSHostingView(rootView: EmptyPage(model: model))
         host.sizingOptions = []
@@ -61,6 +62,7 @@ final class PageArea: NSView {
             if let glance {
                 addSubview(glance)
                 glance.appear()
+                announce("Link opened over the page")
                 // From the page below. Not from the command bar or the sidebar.
                 if let window, let holder = window.firstResponder, holder === window || (holder as? NSView)?.isDescendant(of: self) == true { model.focusPage() }
             }
@@ -68,6 +70,12 @@ final class PageArea: NSView {
             addSubview(glance, positioned: .above, relativeTo: nil)
         }
         glance?.setStyle(rounded: !fills && model.isSidebarVisible)
+        let count = fills ? 0 : max(order.count - 1, 0)
+        while gaps.count > count { gaps.removeLast().removeFromSuperview() }
+        while gaps.count < count {
+            gaps.append(Gap(model: model, index: gaps.count))
+            addSubview(gaps.last!, positioned: .below, relativeTo: nil)
+        }
         // The one below it is covered.
         if let glance, let selected { AgentBar.update(model, selected, in: glance.card) }
         needsLayout = true
@@ -84,7 +92,9 @@ final class PageArea: NSView {
             for id in order { cards[id]?.frame = bounds }
             return
         }
-        for (id, frame) in zip(order, frames(dragged?.fractions ?? split?.fractions ?? [1])) { cards[id]?.frame = frame }
+        let frames = frames(dragged?.fractions ?? split?.fractions ?? [1])
+        for (id, frame) in zip(order, frames) { cards[id]?.frame = frame }
+        for (gap, before) in zip(gaps, frames) { gap.frame = self.gap(after: before) }
     }
 
     /// The pictures of pages that another window has.
@@ -119,12 +129,12 @@ final class PageArea: NSView {
 
     override func resetCursorRects() {
         guard let split else { return }
-        for frame in frames(split.fractions).dropLast() {
-            let gap = isVertical
-                ? NSRect(x: 0, y: frame.maxY, width: bounds.width, height: Self.gap)
-                : NSRect(x: frame.maxX, y: 0, width: Self.gap, height: bounds.height)
-            addCursorRect(gap, cursor: isVertical ? .resizeUpDown : .resizeLeftRight)
-        }
+        for frame in frames(split.fractions).dropLast() { addCursorRect(gap(after: frame), cursor: isVertical ? .resizeUpDown : .resizeLeftRight) }
+    }
+
+    private func gap(after frame: NSRect) -> NSRect {
+        isVertical
+            ? NSRect(x: 0, y: frame.maxY, width: bounds.width, height: Self.gap) : NSRect(x: frame.maxX, y: 0, width: Self.gap, height: bounds.height)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -136,13 +146,18 @@ final class PageArea: NSView {
         guard var drag = dragged, length > 0 else { return super.mouseDragged(with: event) }
         let point = convert(event.locationInWindow, from: nil)
         let start = isVertical ? frames(drag.fractions)[drag.gap].minY : frames(drag.fractions)[drag.gap].minX
-        let both = drag.fractions[drag.gap] + drag.fractions[drag.gap + 1]
-        let least = min(0.15, both / 2)
-        let wanted = Double(((isVertical ? point.y : point.x) - start) / length)
-        drag.fractions[drag.gap] = min(max(wanted, least), both - least)
-        drag.fractions[drag.gap + 1] = both - drag.fractions[drag.gap]
+        drag.fractions = Self.sharing(drag.fractions, at: drag.gap, first: Double(((isVertical ? point.y : point.x) - start) / length))
         dragged = drag
         needsLayout = true
+    }
+
+    /// Gives the pane before a gap `first` of the length, and the one after it the rest of what the two have.
+    private static func sharing(_ fractions: [Double], at gap: Int, first: Double) -> [Double] {
+        var new = fractions
+        let both = fractions[gap] + fractions[gap + 1], least = min(0.15, both / 2)
+        new[gap] = min(max(first, least), both - least)
+        new[gap + 1] = both - new[gap]
+        return new
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -150,6 +165,36 @@ final class PageArea: NSView {
         dragged = nil
         model.resize(split, to: drag.fractions)
         window?.invalidateCursorRects(for: self)
+    }
+
+    /// What a glance covers can't be clicked, so VoiceOver doesn't read it either.
+    override func accessibilityChildren() -> [Any]? { glance.map { [$0] } ?? super.accessibilityChildren() }
+
+    /// Has VoiceOver move the gap between two panes. The mouse goes through it to the area.
+    private final class Gap: NSView {
+        private let model: BrowserModel
+        private let index: Int
+        private var split: Split? { model.visibleTabs.first.flatMap { model.workspace.split(with: $0.id) } }
+
+        init(model: BrowserModel, index: Int) {
+            (self.model, self.index) = (model, index)
+            super.init(frame: .zero)
+            setAccessibilityElement(true)
+            setAccessibilityRole(.splitter)
+        }
+
+        required init?(coder: NSCoder) { nil }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func accessibilityLabel() -> String? { split.map { "Divider after \($0.panes[index].displayName)" } }
+        override func accessibilityValue() -> Any? { split.map { "\(Int(($0.fractions[index] * 100).rounded())) percent" } }
+        override func accessibilityPerformIncrement() -> Bool { move(by: 0.05) }
+        override func accessibilityPerformDecrement() -> Bool { move(by: -0.05) }
+
+        private func move(by change: Double) -> Bool {
+            guard let split else { return false }
+            model.resize(split, to: PageArea.sharing(split.fractions, at: index, first: split.fractions[index] + change))
+            return true
+        }
     }
 }
 
@@ -235,12 +280,13 @@ struct CrashCover: View {
         host.frame = page.view.frame
         host.autoresizingMask = [.width, .height]
         view.addSubview(host, positioned: .above, relativeTo: page.view)
+        announce("This page crashed")
     }
 
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle").font(.system(size: 32)).foregroundStyle(.secondary)
-            Text("This page crashed").font(.title2)
+            Text("This page crashed").font(.title2).accessibilityAddTraits(.isHeader)
             Text(URL(string: page.url)?.host() ?? page.url).foregroundStyle(.secondary)
             // Not the default button: that would take Return from the command bar and the other pane of a split.
             Button("Load It Again") { page.reload() }.padding(.top, 4)
@@ -257,8 +303,9 @@ struct AgentBar: View {
 
     static func update(_ model: BrowserModel, _ id: Tab.ID, in card: CardView) {
         let bar = card.subviews.first { $0 is NSHostingView<AgentBar> }
-        guard model.session.agentWork[id] != nil else { return bar?.removeFromSuperview() ?? () }
+        guard let work = model.session.agentWork[id] else { return bar?.removeFromSuperview() ?? () }
         guard bar == nil else { return }
+        announce("\(work.agent) is working on this page")
         let host = NSHostingView(rootView: AgentBar(model: model, id: id))
         host.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(host, positioned: .above, relativeTo: card.page.view)
@@ -277,8 +324,8 @@ struct AgentBar: View {
             }
             .padding(.leading, 14)
             .padding([.trailing, .vertical], 8)
-            .background(.regularMaterial, in: .capsule)
-            .overlay { Capsule().strokeBorder(.separator) }
+            .backdrop(.capsule)
+            .edge(.capsule)
             .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
             .accessibilityElement(children: .contain)
             .environment(\.showsTips, model.workspace.preferences.showsTips)
@@ -297,7 +344,7 @@ private struct EmptyPage: View {
                     Button { model.commandBar = .newTab } label: {
                         HStack(spacing: 8) {
                             Text("Search or enter an address")
-                            Text("⌘T").foregroundStyle(.tertiary)
+                            Text("⌘T")
                         }
                         .font(.title3)
                         .foregroundStyle(.secondary)
@@ -307,6 +354,7 @@ private struct EmptyPage: View {
                     .buttonStyle(.plain)
                     // The command bar says the same, in front of it.
                     .opacity(model.commandBar == nil ? 1 : 0)
+                    .accessibilityHidden(model.commandBar != nil)
                     if model.isPrivate {
                         Text("Voussoir forgets tabs, history and logins when the last private window closes.\nFiles you download stay, and sites and your network can still see your visits.")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)

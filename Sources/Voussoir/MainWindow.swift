@@ -43,7 +43,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard let self, let window = self.window else { return }
             // Not the one given to init, which this would keep after the window has closed.
             let model = self.model
-            window.title = model.selectedTab?.displayName ?? model.workspace.activeSpace.name
+            window.title = (model.selectedTab?.displayName ?? model.workspace.activeSpace.name) + (model.isPrivate && model.selectedTab != nil ? " (Private)" : "")
             let isFullscreen = model.isPageFullscreen
             for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 window.standardWindowButton(button)?.isHidden = !(model.isSidebarVisible || model.isSidebarPeeking) || isFullscreen
@@ -182,6 +182,7 @@ final class MainView: NSView {
         tint.wantsLayer = true
         for view in [tint, pages, backing, sidebar, resizer] { addSubview(view) }
         resizer.onDrag = { [weak self] x in self?.setWidth(x) }
+        resizer.onStep = { [weak self] change in self.map { $0.setWidth($0.width + change) } }
 
         track { [weak self] in
             guard let self else { return }
@@ -384,6 +385,19 @@ private final class SidebarBacking: NSView {
 
 private final class SidebarResizer: NSView {
     var onDrag: ((CGFloat) -> Void)?
+    var onStep: ((CGFloat) -> Void)?
+
+    init() {
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.splitter)
+        setAccessibilityLabel("Sidebar Width")
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override func accessibilityValue() -> Any? { "\(Int(frame.midX)) points" }
+    override func accessibilityPerformIncrement() -> Bool { onStep?(20); return true }
+    override func accessibilityPerformDecrement() -> Bool { onStep?(-20); return true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
     override func mouseDown(with event: NSEvent) {}
     override func mouseDragged(with event: NSEvent) { onDrag?(event.locationInWindow.x) }

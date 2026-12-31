@@ -130,7 +130,7 @@ private struct AgentSection: View {
                 Toggle("Let them click and type", isOn: $preferences.agentsMayAct)
                 LabeledContent("MCP command") {
                     Text(command).font(.callout.monospaced()).textSelection(.enabled).lineLimit(2)
-                    IconButton("doc.on.doc", help: "Copy", size: 22) { copyToPasteboard(command) }
+                    IconButton("doc.on.doc", help: "Copy", size: 24) { copyToPasteboard(command) }
                 }
             }
         } header: {
@@ -206,8 +206,8 @@ private struct RouteRow: View {
                 if model.workspace.space(route.spaceID) == nil { Text("Deleted space").tag(route.spaceID) }
             }
             .fixedSize()
-            IconButton("arrow.up", help: "Move Up", size: 22, action: moveUp).disabled(model.workspace.routes.first?.id == route.id)
-            IconButton("trash", help: "Delete Rule", size: 22) { model.setRoutes(model.workspace.routes.filter { $0.id != route.id }) }
+            IconButton("arrow.up", help: "Move Up", size: 24, action: moveUp).disabled(model.workspace.routes.first?.id == route.id)
+            IconButton("trash", help: "Delete Rule", size: 24) { model.setRoutes(model.workspace.routes.filter { $0.id != route.id }) }
         }
         .labelsHidden()
     }

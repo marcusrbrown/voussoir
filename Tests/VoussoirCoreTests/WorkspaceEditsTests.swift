@@ -257,3 +257,16 @@ private struct Fixture {
     #expect(x.workspace == before)
     #expect(CommandBar.suggestions(for: "lonely", in: x.workspace).count == 1)
 }
+
+@Test func aRowMovesAmongThoseBesideIt() {
+    var x = Fixture()
+    func rows() -> [[UUID]] { [x.workspace.activeSpace.pinned.map(\.id), x.workspace.activeSpace.today.map(\.id)] }
+    // A pane takes its split along.
+    #expect(did { x.workspace.shift(x.c.id, by: -1) } && did { x.workspace.shift(x.d.id, by: 1) })
+    #expect(rows() == [[x.split.id, x.folder.id], [x.e.id, x.d.id]])
+    // Nothing goes past an end, nor out of its folder.
+    #expect(!did { x.workspace.shift(x.d.id, by: 1) } && !did { x.workspace.shift(x.split.id, by: -1) } && !did { x.workspace.shift(x.a.id, by: 1) })
+    #expect(!did { x.workspace.shift(x.g.id, by: 1) } && !did { x.workspace.shift(UUID(), by: 1) })
+    #expect(rows() == [[x.split.id, x.folder.id], [x.e.id, x.d.id]])
+    #expect(x.workspace.activeSpace.pinned.folders.map(\.id) == [x.folder.id])
+}

@@ -174,7 +174,11 @@ private struct LittleHeader: View {
         HStack {
             // As wide as the button, so that the address is in the middle of the window.
             button.hidden()
-            Text(URL(string: page.url)?.host() ?? page.url).lineLimit(1).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            HStack(spacing: 4) {
+                if page.url.hasPrefix("http:") { Image(systemName: "lock.open").foregroundStyle(.orange).tip("This page is not encrypted").accessibilityLabel("Not encrypted") }
+                Text(URL(string: page.url)?.host() ?? page.url).lineLimit(1).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
             button
         }
         .font(.system(size: 12))

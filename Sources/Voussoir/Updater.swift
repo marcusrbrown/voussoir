@@ -148,6 +148,7 @@ final class Updater {
         try JSONEncoder().encode(Errand(place: Bundle.main.bundlePath, from: own, to: commit)).write(to: errand)
         try FileManager.default.moveItem(at: built, to: ready)
         staged = (ready, commit)
+        announce("A Voussoir update is ready")
     }
 
     private var ready: URL { folder.appending(path: "ready/Voussoir.app") }
