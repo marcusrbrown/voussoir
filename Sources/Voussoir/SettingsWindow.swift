@@ -88,7 +88,7 @@ private struct UpdateSection: View {
             Toggle("Keep Voussoir up to date", isOn: $isOn)
             LabeledContent {
                 if updater.isReady { Button("Restart Now") { updater.restart() } }
-                Button("Check Now") { updater.check(byUser: true) }.disabled(updater.isBusy)
+                if !updater.isBusy { Button("Check Now") { updater.check(byUser: true) } }
             } label: {
                 Text(status).fixedSize(horizontal: false, vertical: true)
             }
