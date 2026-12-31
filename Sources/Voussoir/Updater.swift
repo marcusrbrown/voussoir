@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import Observation
 import Security
 import VoussoirCore
@@ -20,8 +19,8 @@ final class Updater {
         var repository = "https://github.com/marcusrbrown/voussoir.git"
         /// What a new copy's signature must meet: the same as this one's, or macOS would keep the saved logins from it.
         var requirement: String
-        /// The certificate to sign with.
-        var identity: String
+        /// The name of the certificate to sign with. A renewed one has the same.
+        var signer: String
     }
 
     private struct Problem: LocalizedError {
@@ -34,8 +33,9 @@ final class Updater {
     private var staged: (app: URL, commit: String)?
     var isReady: Bool { staged != nil }
     var isBusy: Bool { [.checking, .building].contains(phase) }
-    /// The user wants the app back once it has quit. Unset when something keeps it from quitting.
-    @ObservationIgnored var restarts = false
+    /// The user wants the app back once it has quit. That goes for one attempt, as a page or a download can stop it.
+    @ObservationIgnored private var restarts = false
+    @ObservationIgnored private var isRestarting = false
     @ObservationIgnored private let source: Source
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let own: (commit: String, build: Int)
@@ -125,7 +125,7 @@ final class Updater {
                              "/bin/bash", Bundle.main.path(forResource: "update", ofType: "sh") ?? "", source.repository, folder.path, commit]
         // Nothing of the user's own settings for git and the shell.
         process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(), "USER": environment["USER"] ?? NSUserName(),
-                               "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0", "VOUSSOIR_SIGN_IDENTITY": source.identity]
+                               "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0", "VOUSSOIR_SIGNER": source.signer]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = output
@@ -163,9 +163,12 @@ final class Updater {
     // MARK: Installing
 
     func restart() {
-        restarts = true
+        isRestarting = true
         NSApp.terminate(nil)
     }
+
+    /// At each attempt to quit.
+    func willQuit() { (restarts, isRestarting) = (isRestarting, false) }
 
     /// The last thing the app does. The two copies change places in one step, so there is a whole app at any time.
     func finish() {
@@ -193,7 +196,7 @@ final class Updater {
 }
 
 extension Updater.Source {
-    /// For a release that was signed with a certificate whose key this Mac has. It can make another one that macOS takes for the same app.
+    /// For a release whose certificate this Mac has the key for, so it can make another one that macOS takes for the same app.
     static var own: Self? {
         #if DEBUG
         return nil
@@ -203,14 +206,20 @@ extension Updater.Source {
     }
 
     static var signature: Self? {
-        var code: SecCode?, file: SecStaticCode?, requirement: SecRequirement?, text: CFString?, info: CFDictionary?, identity: SecIdentity?
+        var code: SecCode?, file: SecStaticCode?, requirement: SecRequirement?, text: CFString?, info: CFDictionary?, name: CFString?, found: CFTypeRef?
         guard SecCodeCopySelf([], &code) == errSecSuccess, let code, SecCodeCopyStaticCode(code, [], &file) == errSecSuccess, let file,
               SecCodeCopyDesignatedRequirement(file, [], &requirement) == errSecSuccess, let requirement,
               SecRequirementCopyString(requirement, [], &text) == errSecSuccess, let text,
               SecCodeCopySigningInformation(file, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
               let certificate = ((info as? [CFString: Any])?[kSecCodeInfoCertificates] as? [SecCertificate])?.first,
-              SecIdentityCreateWithCertificate(nil, certificate, &identity) == errSecSuccess else { return nil }
-        let hash = Insecure.SHA1.hash(data: SecCertificateCopyData(certificate) as Data).map { String(format: "%02X", $0) }.joined()
-        return Self(requirement: text as String, identity: hash)
+              SecCertificateCopyCommonName(certificate, &name) == errSecSuccess, let name = name as String?,
+              SecItemCopyMatching([kSecClass: kSecClassIdentity, kSecMatchLimit: kSecMatchLimitAll, kSecReturnRef: true] as CFDictionary, &found) == errSecSuccess,
+              let identities = found as? [SecIdentity] else { return nil }
+        let names = identities.compactMap { identity in
+            var certificate: SecCertificate?, name: CFString?
+            guard SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess, let certificate, SecCertificateCopyCommonName(certificate, &name) == errSecSuccess else { return String?.none }
+            return name as String?
+        }
+        return names.contains(name) ? Self(requirement: text as String, signer: name) : nil
     }
 }

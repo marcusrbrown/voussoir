@@ -320,17 +320,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         session?.save()
+        session?.updater?.willQuit()
         guard ([session].compactMap { $0 } + privateWindows.map(\.model.session)).contains(where: \.downloads.isRunning) else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit while a download is running?"
         alert.informativeText = "It will stop."
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else {
-            session?.updater?.restarts = false
-            return .terminateCancel
-        }
-        return .terminateNow
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 }
 

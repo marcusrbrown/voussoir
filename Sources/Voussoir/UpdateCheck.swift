@@ -9,7 +9,7 @@ enum UpdateCheck {
     private static func make(_ request: CheckRequest, comparison: String, signedAs name: String = "dev.mrbro.voussoir", paths: AppPaths) -> Updater {
         Updater(source: Updater.Source(
             api: "\(request.origin)/github/\(request.upstream.commit)/\(comparison)", repository: request.upstream.repository,
-            requirement: "identifier \"\(name)\"", identity: "check"), paths: paths)!
+            requirement: "identifier \"\(name)\"", signer: "check"), paths: paths)!
     }
 
     static func run(_ request: CheckRequest, app: AppDelegate, paths: AppPaths) {

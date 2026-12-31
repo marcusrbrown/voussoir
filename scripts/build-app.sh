@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 CONFIG="${1:-debug}"
 VERSION="${VOUSSOIR_VERSION:-0.0.0-dev}"
-BUILD_NUMBER="${VOUSSOIR_BUILD:-$(date +%Y%m%d%H%M)}"
+BUILD_NUMBER="${VOUSSOIR_BUILD:-$(date -u +%Y%m%d%H%M)}"
 # What Updater.swift compares with main. With changes on top it is no commit of anyone's.
 COMMIT="$(git rev-parse HEAD 2>/dev/null || true)"
 [ -z "$(git status --porcelain 2>/dev/null)" ] || COMMIT="$COMMIT-changed"
