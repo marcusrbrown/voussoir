@@ -6,6 +6,8 @@ struct CommandBarOverlay: View {
     let model: BrowserModel
     @State private var text: String
     @State private var selection = 0
+    /// Where the pointer was when the rows last changed. Until it moves, it is not choosing the one that came up under it.
+    @State private var restingPointer = NSEvent.mouseLocation
 
     init(model: BrowserModel) {
         self.model = model
@@ -15,17 +17,17 @@ struct CommandBarOverlay: View {
     private var suggestions: [CommandBar.Suggestion] { CommandBar.suggestions(for: text, in: model.workspace) }
 
     var body: some View {
-        let rows = suggestions
+        let rows = suggestions, current = chosen(of: rows)
         ZStack(alignment: .top) {
-            Color.black.opacity(0.001).contentShape(.rect).onTapGesture(perform: close)
+            Color.black.opacity(0.001).contentShape(.rect).onTapGesture(perform: close).accessibilityHidden(true)
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     BarField(prompt: "Search or enter an address", text: $text, size: 18) { command in
                         switch command {
                         case #selector(NSResponder.insertNewline): run(rows)
-                        case #selector(NSResponder.moveDown): selection = min(selection + 1, max(rows.count - 1, 0))
-                        case #selector(NSResponder.moveUp): selection = max(selection - 1, 0)
+                        case #selector(NSResponder.moveDown): choose(chosen(of: rows) + 1, of: rows)
+                        case #selector(NSResponder.moveUp): choose(chosen(of: rows) - 1, of: rows)
                         case #selector(NSResponder.cancelOperation): close()
                         default: return false
                         }
@@ -38,22 +40,25 @@ struct CommandBarOverlay: View {
                     Divider()
                     VStack(spacing: 2) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            SuggestionRow(model: model, suggestion: row, isSelected: index == selection)
-                                .onHover { if $0 { selection = index } }
+                            SuggestionRow(model: model, suggestion: row, isSelected: index == current)
+                                .onContinuousHover { if case .active = $0, NSEvent.mouseLocation != restingPointer { selection = index } }
                                 .onTapGesture { perform(row) }
+                                .accessibilityAction { perform(row) }
                         }
                     }
                     .padding(8)
                 }
             }
             .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.12)))
+            .edge(.rect(cornerRadius: 14, style: .continuous))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Command Bar")
             .shadow(color: .black.opacity(0.3), radius: 30, y: 12)
             .frame(maxWidth: 640)
             .padding(.horizontal, 24)
             .padding(.top, 120)
         }
-        .onChange(of: text) { selection = 0 }
+        .onChange(of: text) { (selection, restingPointer) = (0, NSEvent.mouseLocation) }
     }
 
     private func close() {
@@ -61,8 +66,19 @@ struct CommandBarOverlay: View {
         model.focusPage()
     }
 
+    /// There can be fewer rows than when it was chosen, as tabs come and go.
+    private func chosen(of rows: [CommandBar.Suggestion]) -> Int { min(selection, max(rows.count - 1, 0)) }
+
+    /// The keyboard stays in the text field, so VoiceOver would not notice.
+    private func choose(_ wanted: Int, of rows: [CommandBar.Suggestion]) {
+        guard !rows.isEmpty else { return }
+        let index = min(max(wanted, 0), rows.count - 1)
+        (selection, restingPointer) = (index, NSEvent.mouseLocation)
+        announce(rows[index].spoken(searchName: model.workspace.preferences.searchName))
+    }
+
     private func run(_ rows: [CommandBar.Suggestion]) {
-        if rows.indices.contains(selection) { perform(rows[selection]) }
+        if !rows.isEmpty { perform(rows[chosen(of: rows)]) }
     }
 
     private func perform(_ suggestion: CommandBar.Suggestion) {
@@ -130,6 +146,18 @@ struct BarField: NSViewRepresentable {
     }
 }
 
+private extension CommandBar.Suggestion {
+    func spoken(searchName: String) -> String {
+        switch self {
+        case .go(.address(let url)): url
+        case .go(.search(let words)): "\(words), Search \(searchName)"
+        case .tab(let tab, let spaceName): "\(tab.displayName), \(spaceName)"
+        case .archived(let tab): "\(tab.displayName), Archived"
+        case .space(let space): "\(space.name), Space"
+        }
+    }
+}
+
 private struct SuggestionRow: View {
     let model: BrowserModel
     let suggestion: CommandBar.Suggestion
@@ -166,9 +194,10 @@ private struct SuggestionRow: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 36)
-        .background(.primary.opacity(isSelected ? 0.1 : 0), in: .rect(cornerRadius: 8, style: .continuous))
+        .surface(isSelected ? 0.1 : 0, radius: 8, isSelected: isSelected)
         .contentShape(.rect)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(suggestion.spoken(searchName: model.workspace.preferences.searchName))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }
@@ -177,6 +206,11 @@ struct FindBar: View {
     let model: BrowserModel
     let page: Page
     @State private var text = ""
+
+    private var matches: String? {
+        guard let result = page.findResult, !text.isEmpty else { return nil }
+        return result.count == 0 ? "No matches" : "\(result.active) of \(result.count)"
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -189,23 +223,21 @@ struct FindBar: View {
                 return true
             }
             .frame(width: 180)
-            if let result = page.findResult, !text.isEmpty {
-                Text(result.count == 0 ? "No matches" : "\(result.active) of \(result.count)")
-                    .foregroundStyle(.secondary).monospacedDigit()
-            }
-            IconButton("chevron.up", help: "Previous (⇧⌘G)", size: 22) { page.find(text, forward: false, isNewSearch: false) }
-            IconButton("chevron.down", help: "Next (⌘G)", size: 22) { page.find(text, isNewSearch: false) }
-            IconButton("xmark", help: "Close (Esc)", size: 22, action: close)
+            if let matches { Text(matches).foregroundStyle(.secondary).monospacedDigit() }
+            IconButton("chevron.up", help: "Previous (⇧⌘G)", size: 24) { page.find(text, forward: false, isNewSearch: false) }
+            IconButton("chevron.down", help: "Next (⌘G)", size: 24) { page.find(text, isNewSearch: false) }
+            IconButton("xmark", help: "Close (Esc)", size: 24, action: close)
         }
         .font(.system(size: 13))
         .padding(.horizontal, 10)
         .frame(height: 36)
         .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.12)))
+        .edge(.rect(cornerRadius: 10, style: .continuous))
         .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
         .padding(16)
         .environment(\.showsTips, model.workspace.preferences.showsTips)
         .onChange(of: text) { page.find(text, isNewSearch: true) }
+        .onChange(of: matches) { if let matches { announce(matches) } }
         .onDisappear { page.stopFinding() }
     }
 

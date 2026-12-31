@@ -15,6 +15,7 @@
 - Importers never write to the source browser.
 - A private window's `Session` has no file, and whatever one of its pages opens stays private.
 - Agents get at tabs only through `AgentServer`, which asks `checkMayAct` before every step that changes a page, and at what `Workspace.agentTab`, `agentSpace` and `agentList` let them see.
+- A row that does something on a click uses `activates`, so that the keyboard and VoiceOver can do it too. What only shows is also said, with `announce`.
 - Private browsing data never goes into tests, logs, commits or issues.
 - No code from GPL projects such as Nook, Ora, Helium or Rio: this is MIT.
 

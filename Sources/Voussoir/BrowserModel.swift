@@ -235,6 +235,8 @@ final class BrowserModel {
         edit { $0.move(id, to: section, folder: folder, before: before) }
     }
 
+    func shift(_ id: UUID, by offset: Int) { edit { $0.shift(id, by: offset) } }
+
     func archiveIdleTabs() {
         guard let hours = workspace.preferences.archiveAfterHours else { return }
         // A tab stays while a window has it selected in any space.

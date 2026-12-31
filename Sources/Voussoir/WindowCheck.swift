@@ -179,7 +179,10 @@ enum WindowCheck {
             await first.enterFullScreen()
             check("a window goes full screen", await settle([true]) && first.model.isFullScreen, fullScreen())
             // Moves the pointer.
-            if ProcessInfo.processInfo.environment["CI"] != nil { await scroll(over: first, origin: request.origin, check) }
+            if ProcessInfo.processInfo.environment["CI"] != nil {
+                await scroll(over: first, origin: request.origin, check)
+                await rest(over: first, check)
+            }
 
             app.openNewWindow()
             check("so is a new one from it", await settle([true, true]) && app.windows[1].model.isFullScreen, fullScreen())
@@ -267,6 +270,51 @@ enum WindowCheck {
             NSApp.terminate(nil)
         }
         UICheck.limit()
+    }
+
+    /// Results that come up under a pointer at rest must not be chosen by it.
+    private static func rest(over controller: MainWindowController, _ check: (String, Bool, Any?) -> Void) async {
+        let model = controller.model, window = controller.window!, main = window.contentView as! MainView
+        AccessibilityCheck.turnOn()
+        model.commandBar = .newTab
+        _ = await UICheck.until { window.firstResponder is NSTextView }
+        let area = main.overlays.last!.frame, half = min(640, area.width - 48) / 2 - 24
+        model.commandBar = nil
+        @MainActor func place(_ x: CGFloat, _ y: CGFloat) -> NSPoint { window.convertPoint(toScreen: main.convert(NSPoint(x: x, y: y), to: nil)) }
+        // On GitHub's machines a dialog of macOS can lie over a part of the window.
+        let free = stride(from: area.midX - half, through: area.midX + half, by: 20).filter { x in
+            [270, 325].allSatisfy { NSWindow.windowNumber(at: place(x, $0), belowWindowWithWindowNumber: 0) == window.windowNumber }
+        }
+        guard let x = free.dropFirst().first else { return print("NOTE the pointer over results: something covers the window") }
+        @MainActor func point(to y: CGFloat) {
+            let place = place(x, y)
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: place.x, y: NSScreen.screens[0].frame.height - place.y), mouseButton: .left)?.post(tap: .cghidEventTap)
+        }
+        let chosen = { AccessibilityCheck.rows(in: main).firstIndex(where: \.isSelected) }
+        // Where the fourth row will be.
+        point(to: 316)
+        try? await Task.sleep(for: .milliseconds(500))
+        model.commandBar = .newTab
+        _ = await UICheck.until { window.firstResponder is NSTextView }
+        for letter in ["e", "w"] {
+            let field = window.firstResponder as? NSTextView
+            field?.selectAll(nil)
+            field?.insertText(letter, replacementRange: NSRange(location: NSNotFound, length: 0))
+            _ = await UICheck.until { AccessibilityCheck.rows(in: main).first?.label.hasPrefix("\(letter), ") == true }
+            try? await Task.sleep(for: .seconds(1))
+            check("a pointer at rest chooses no result for \(letter)", chosen() == 0 && AccessibilityCheck.rows(in: main).count > 3, AccessibilityCheck.rows(in: main).map(\.line))
+        }
+        for (y, row) in [(320.0, 3), (280, 2)] {
+            // As a hand does, not in one jump.
+            for step in 0..<10 {
+                point(to: y - 5 + Double(step) / 2)
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            let isRight = await UICheck.until { chosen() == row }
+            let isOnTop = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber
+            check("one that moves chooses row \(row)", isRight, (chosen(), "on top: \(isOnTop)", free))
+        }
+        model.commandBar = nil
     }
 
     /// Real scrolling beside a glance and on it, by a mouse wheel and by a trackpad.

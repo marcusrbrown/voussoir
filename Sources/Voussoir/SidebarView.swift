@@ -139,7 +139,17 @@ private struct ExtensionsButton: View {
 private struct AddressPill: View {
     let model: BrowserModel
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var url: URL? { model.frontPage.flatMap { URL(string: $0.url) } }
+    private var host: String? { url.map { $0.host()?.replacing(/^www\./, with: "") ?? $0.absoluteString } }
+
+    /// What the pill shows, in words.
+    private var spoken: String {
+        guard let host else { return "None" }
+        return [host, url?.scheme == "http" ? "not encrypted" : nil, model.frontPage is WebKitPage ? "in Safari's engine" : nil, model.frontPage?.isLoading == true ? "loading" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
 
     var body: some View {
         Button { model.commandBar = model.frontPage == nil ? .newTab : .editAddress } label: {
@@ -151,14 +161,14 @@ private struct AddressPill: View {
                     Image(systemName: "safari").foregroundStyle(.secondary)
                         .tip("This site plays in Safari's engine. It has its own logins, and extensions don't run here.")
                 }
-                Text(url.map { $0.host()?.replacing(/^www\./, with: "") ?? $0.absoluteString } ?? "Search or enter an address")
+                Text(host ?? "Search or enter an address")
                     .foregroundStyle(url == nil ? .secondary : .primary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
             .frame(height: 34)
-            .background(.primary.opacity(0.08), in: .rect(cornerRadius: 9, style: .continuous))
+            .surface(0.08, radius: 9)
             .overlay(alignment: .bottomLeading) {
                 if let page = model.frontPage, page.isLoading {
                     GeometryReader { box in
@@ -167,13 +177,14 @@ private struct AddressPill: View {
                             .frame(maxHeight: .infinity, alignment: .bottom)
                     }
                     .padding(.horizontal, 9)
-                    .animation(.easeOut(duration: 0.2), value: page.progress)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: page.progress)
                 }
             }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Address")
+        .accessibilityValue(spoken)
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
     }
@@ -187,19 +198,21 @@ private struct FavoritesGrid: View {
         let favorites = model.workspace.activeFavorites
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: min(favorites.count, 4)), spacing: 6) {
             ForEach(favorites) { tab in
+                let isSelected = model.workspace.activeSpace.selectedTabID == tab.id
                 Button { model.select(tab.id) } label: {
                     Favicon(model: model, tab: tab, size: 18)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
-                        .background(
-                            .primary.opacity(model.workspace.activeSpace.selectedTabID == tab.id ? 0.2 : 0.08),
-                            in: .rect(cornerRadius: 10, style: .continuous))
+                        .surface(isSelected ? 0.2 : 0.08, radius: 10, isSelected: isSelected)
                         .overlay(alignment: .topTrailing) { AgentMark(model: model, tab: tab).font(.caption).padding(5) }
                         .overlay(alignment: .bottomTrailing) { GlanceMark(model: model, tab: tab).font(.caption).padding(5) }
                 }
                 .buttonStyle(.plain)
                 .tip(tab)
                 .accessibilityLabel(tab.displayName)
+                .accessibilityValue(model.state(of: tab))
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityActions { ShiftActions(model: model, id: tab.id) }
                 .contextMenu { TabMenu(model: model, tab: tab) }
                 .draggable(SidebarItem(id: tab.id))
                 .modifier(DropBefore(model: model, id: tab.id, section: section, edge: .leading))
@@ -216,7 +229,7 @@ private struct SpaceTitle: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            SpaceIcon(space: space)
+            SpaceIcon(space: space).accessibilityHidden(true)
             if model.renaming == space.id {
                 RenameField(name: space.name) { name in
                     var space = space
@@ -225,7 +238,7 @@ private struct SpaceTitle: View {
                     model.renaming = nil
                 }
             } else {
-                Text(space.name).fontWeight(.semibold).lineLimit(1)
+                Text(space.name).fontWeight(.semibold).lineLimit(1).accessibilityAddTraits(.isHeader)
             }
             Spacer()
             if !model.isPrivate { options }
@@ -282,10 +295,10 @@ private struct AgentMark: View {
     let tab: Tab
 
     var body: some View {
-        if let work = model.session.agentWork[tab.id] {
-            Image(systemName: "sparkles").foregroundStyle(.tint).tip("\(work.agent) \(work.step)").accessibilityLabel("\(work.agent) \(work.step)")
-        } else if let agent = model.session.agentMarks[tab.id] {
-            Image(systemName: "sparkles").foregroundStyle(.secondary).tip("Used by \(agent)").accessibilityLabel("Used by \(agent)")
+        if let note = model.agentNote(on: tab.id) {
+            let isWorking = model.session.agentWork[tab.id] != nil
+            // Two shapes, as not everyone can tell the colors apart.
+            Image(systemName: isWorking ? "cursorarrow.rays" : "sparkles").foregroundStyle(isWorking ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).tip(note)
         }
     }
 }
@@ -296,11 +309,7 @@ private struct GlanceMark: View {
     let tab: Tab
 
     var body: some View {
-        if let glance = model.session.glances[tab.id] {
-            let title = glance.title.isEmpty ? glance.url : glance.title
-            Image(systemName: "rectangle.on.rectangle").foregroundStyle(.secondary)
-                .tip("“\(title)” is open over this page").accessibilityLabel("“\(title)” is open over this page")
-        }
+        if let note = model.glanceNote(on: tab.id) { Image(systemName: "rectangle.on.rectangle").foregroundStyle(.secondary).tip(note) }
     }
 }
 
@@ -314,8 +323,11 @@ private struct TabRow: View {
 
     private var isPinned: Bool { tab.home != nil }
     private var page: Page? { model.pages[tab.id] }
+    /// A pinned tab that is not loaded has nothing to close.
+    private var canClose: Bool { !isPinned || page != nil }
 
     var body: some View {
+        let isSelected = model.workspace.activeSpace.selectedTabID == tab.id
         HStack(spacing: 8) {
             Favicon(model: model, tab: tab, size: 16)
             if model.renaming == tab.id {
@@ -329,18 +341,22 @@ private struct TabRow: View {
             Spacer(minLength: 0)
             GlanceMark(model: model, tab: tab)
             AgentMark(model: model, tab: tab)
-            if page?.isAudible == true || model.session.glances[tab.id]?.isAudible == true { Image(systemName: "speaker.wave.2").foregroundStyle(.secondary) }
-            // A pinned tab that is not loaded has nothing to close.
-            if isHovered, !isPinned || page != nil {
-                IconButton(isPinned ? "minus" : "xmark", help: isPinned ? "Unload Tab" : "Close Tab (⌘W)", size: 20) { model.close(tab.id) }
+            if model.isAudible(tab.id) { Image(systemName: "speaker.wave.2").foregroundStyle(.secondary) }
+            if isHovered, canClose {
+                IconButton(isPinned ? "minus" : "xmark", help: isPinned ? "Unload Tab" : "Close Tab (⌘W)", size: 24) { model.close(tab.id) }
             }
         }
-        .modifier(RowStyle(isSelected: model.workspace.activeSpace.selectedTabID == tab.id, isHovered: isHovered, depth: depth))
+        .modifier(RowStyle(isSelected: isSelected, isHovered: isHovered, depth: depth))
         .onHover { isHovered = $0 }
-        .onTapGesture { model.select(tab.id) }
+        .activates(isOff: model.renaming == tab.id) { model.select(tab.id) }
         .tip(tab)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(tab.displayName)
+        .accessibilityValue(model.state(of: tab))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityActions {
+            if canClose { Button(isPinned ? "Unload Tab" : "Close Tab") { model.close(tab.id) } }
+            ShiftActions(model: model, id: tab.id)
+        }
         .contextMenu { TabMenu(model: model, tab: tab) }
         .draggable(SidebarItem(id: tab.id))
         .modifier(DropBefore(model: model, id: tab.id, section: section, folder: folder))
@@ -368,11 +384,14 @@ private struct SplitRow: View {
                 }
                 .padding(.horizontal, 6)
                 .frame(height: 24)
-                .background(.primary.opacity(tab.id == selected ? 0.14 : 0.05), in: .rect(cornerRadius: 6, style: .continuous))
+                .surface(tab.id == selected ? 0.14 : 0.05, radius: 6, isSelected: tab.id == selected)
                 .contentShape(.rect)
-                .onTapGesture { model.select(tab.id) }
+                .activates { model.select(tab.id) }
                 .tip(tab)
-                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(tab.displayName)
+                .accessibilityValue(["Split View", model.state(of: tab)].filter { !$0.isEmpty }.joined(separator: ", "))
+                .accessibilityAddTraits(tab.id == selected ? .isSelected : [])
+                .accessibilityActions { ShiftActions(model: model, id: split.id) }
                 .contextMenu { TabMenu(model: model, tab: tab) }
             }
         }
@@ -391,6 +410,7 @@ private struct FolderRow: View {
     let depth: Int
     @State private var isHovered = false
     @State private var isTargeted = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 8) {
@@ -406,14 +426,15 @@ private struct FolderRow: View {
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
                 .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .rotationEffect(.degrees(folder.isExpanded ? 90 : 0))
         }
         .modifier(RowStyle(isSelected: isTargeted, isHovered: isHovered, depth: depth))
         .onHover { isHovered = $0 }
-        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { model.toggleFolder(folder.id) } }
-        .accessibilityAddTraits(.isButton)
-        .accessibilityValue(folder.isExpanded ? "expanded" : "collapsed")
+        .activates(isOff: model.renaming == folder.id) { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { model.toggleFolder(folder.id) } }
+        .accessibilityLabel(folder.name)
+        .accessibilityValue(folder.isExpanded ? "Folder, expanded" : "Folder, collapsed")
+        .accessibilityActions { ShiftActions(model: model, id: folder.id) }
         .contextMenu {
             Button("Rename…") { model.renaming = folder.id }
             Button("Delete Folder and Its Tabs", role: .destructive) { model.delete(folder.id) }
@@ -422,6 +443,17 @@ private struct FolderRow: View {
         .dropDestination(for: SidebarItem.self) { items, _ in
             items.first.map { model.move($0.id, to: section, folder: folder.id) } ?? false
         } isTargeted: { isTargeted = $0 }
+    }
+}
+
+/// For what the mouse does by dragging.
+private struct ShiftActions: View {
+    let model: BrowserModel
+    let id: UUID
+
+    var body: some View {
+        Button("Move Up") { model.shift(id, by: -1) }
+        Button("Move Down") { model.shift(id, by: 1) }
     }
 }
 
@@ -437,7 +469,7 @@ private struct RowStyle: ViewModifier {
             .padding(.trailing, inset == 8 ? 6 : inset)
             .frame(height: 32)
             .frame(maxWidth: .infinity)
-            .background(.primary.opacity(isSelected ? 0.16 : isHovered ? 0.07 : 0), in: .rect(cornerRadius: 8, style: .continuous))
+            .surface(isSelected ? 0.16 : isHovered ? 0.07 : 0, radius: 8, isSelected: isSelected)
             .contentShape(.rect)
     }
 }
@@ -489,12 +521,14 @@ private struct TodayHeader: View {
     var body: some View {
         HStack(spacing: 8) {
             Rectangle().fill(.primary.opacity(0.12)).frame(height: 1)
+                .accessibilityElement().accessibilityLabel("Today").accessibilityAddTraits(.isHeader)
             if model.workspace.activeSpace.today.count > 1 {
                 Button("Clear") { model.clearToday() }
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                     .tip("Archive the tabs below, except the one that is open")
+                    .accessibilityLabel("Clear Today")
             }
         }
         .padding(.horizontal, 8)
@@ -515,9 +549,8 @@ private struct NewTabRow: View {
         .foregroundStyle(.secondary)
         .modifier(RowStyle(isSelected: false, isHovered: isHovered, depth: 0))
         .onHover { isHovered = $0 }
-        .onTapGesture(perform: action)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .activates(action)
+        .accessibilityLabel("New Tab")
     }
 }
 
@@ -529,6 +562,7 @@ private struct TabMenu: View {
         let section = model.workspace.section(of: tab.id)
         let split = model.workspace.split(with: tab.id)
         let isFavorite = if case .favorites = section { true } else { false }
+        let folders = model.workspace.activeSpace.pinned.folders
         Button("Copy Link") { copyToPasteboard(tab.url) }
         // Only a tab with a row of its own has a field to type in.
         if split == nil, !isFavorite { Button("Rename…") { model.renaming = tab.id } }
@@ -539,6 +573,11 @@ private struct TabMenu: View {
             Button("Separate Split") { model.separate(split.id) }
         } else if let selected = model.selectedTab, selected.id != tab.id {
             Button("Open Beside “\(selected.displayName)”") { model.split(with: tab.id) }
+        }
+        if !folders.isEmpty {
+            Menu("Move to Folder") {
+                ForEach(folders) { folder in Button(folder.name) { model.move(split?.id ?? tab.id, to: .pinned(model.workspace.activeSpaceID), folder: folder.id) } }
+            }
         }
         Menu("Move to Space") {
             ForEach(model.workspace.spaces) { space in
@@ -571,12 +610,12 @@ private struct UpdateRow: View {
             Image(systemName: "arrow.down.app").foregroundStyle(.secondary)
             Text("Update ready").lineLimit(1)
             Spacer(minLength: 4)
-            Button("Restart") { updater.restart() }.controlSize(.small)
+            Button("Restart") { updater.restart() }.controlSize(.small).accessibilityLabel("Restart to Update")
         }
         .padding(.leading, 10)
         .padding(.trailing, 6)
         .frame(height: 34)
-        .background(.primary.opacity(0.08), in: .rect(cornerRadius: 9, style: .continuous))
+        .surface(0.08, radius: 9)
         .padding(.horizontal, 8)
         .tip("Voussoir installs it when you restart or quit")
     }
@@ -586,6 +625,7 @@ private struct SpaceSwitcher: View {
     let model: BrowserModel
     @State private var isAdding = false
     @State private var isShowingDownloads = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         HStack(spacing: 2) {
@@ -606,7 +646,7 @@ private struct SpaceSwitcher: View {
                     Button { model.show(space.id) } label: {
                         SpaceIcon(space: space)
                             .frame(width: 24, height: 28)
-                            .opacity(isActive ? 1 : 0.45)
+                            .opacity(isActive ? 1 : contrast == .increased ? 0.8 : 0.45)
                             .saturation(isActive ? 1 : 0.3)
                             .contentShape(.rect)
                     }
@@ -662,12 +702,12 @@ private struct DownloadRow: View {
     let download: Download
 
     var body: some View {
-        let isThere = download.state == .done && FileManager.default.fileExists(atPath: download.file.path)
+        let isThere = download.state == .done && FileManager.default.fileExists(atPath: download.file.path), name = download.file.lastPathComponent
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(download.file.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                Text(name).lineLimit(1).truncationMode(.middle)
                 switch download.state {
-                case .running(let fraction): ProgressView(value: fraction).controlSize(.small)
+                case .running(let fraction): ProgressView(value: fraction).controlSize(.small).accessibilityLabel("Downloading \(name)")
                 case .done: Text(isThere ? "Done" : "Moved or deleted").font(.caption).foregroundStyle(.secondary)
                 case .failed: Text("Did not finish").font(.caption).foregroundStyle(.red)
                 }
@@ -675,9 +715,11 @@ private struct DownloadRow: View {
             Spacer()
             if isThere {
                 IconButton("magnifyingglass", help: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([download.file]) }
+                    .accessibilityLabel("Show \(name) in Finder")
             }
             if download.state == .failed, model.canRetry(download) {
                 IconButton("arrow.clockwise", help: "Try Again") { model.retry(download) }
+                    .accessibilityLabel("Try \(name) Again")
             }
         }
     }
@@ -780,7 +822,8 @@ struct IconButton: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .tip(help)
-        .accessibilityLabel(help)
+        // Without the shortcut, which the menus say.
+        .accessibilityLabel(help.replacing(/\s\(.*\)$/, with: ""))
     }
 }
 
@@ -799,6 +842,7 @@ private struct RenameField: View {
     var body: some View {
         TextField("", text: $text)
             .textFieldStyle(.plain)
+            .accessibilityLabel("Name")
             .focused($isFocused)
             .onAppear { isFocused = true }
             .onSubmit { commit(text) }

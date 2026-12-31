@@ -26,8 +26,6 @@ struct LinkBar: View {
     /// On the right, while the pointer is where the bar would be.
     let isAside: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
 
     /// The pointer goes through to the page.
     final class Host: NSHostingView<LinkBar> {
@@ -78,8 +76,8 @@ struct LinkBar: View {
                 Text(page.hoveredLink)
                     .font(.system(size: 11.5)).lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(reduceTransparency ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor)) : AnyShapeStyle(.regularMaterial), in: shape)
-                    .overlay { shape.strokeBorder(.primary.opacity(contrast == .increased ? 0.6 : 0.12)) }
+                    .backdrop(shape)
+                    .edge(shape)
                     .transition(.opacity)
             }
             if !isAside { Spacer(minLength: 0) }

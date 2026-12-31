@@ -5,7 +5,7 @@ import VoussoirCore
 
 /// What scripts/check-app.sh asks for. In the environment, because AppKit and Chromium both open loose arguments as links.
 struct CheckRequest {
-    enum Kind: String { case engine, ui, downloads, privateWindow = "private", windows, windowsAgain = "windows-again", fullScreen = "full-screen", fullScreenAgain = "full-screen-again", order = "window-order", orderAgain = "window-order-again", agents, acting = "agents-acting", blocker, streaming, loginSource = "login-source", logins, updates, updatesAgain = "updates-again" }
+    enum Kind: String { case engine, ui, accessibility, downloads, privateWindow = "private", windows, windowsAgain = "windows-again", fullScreen = "full-screen", fullScreenAgain = "full-screen-again", order = "window-order", orderAgain = "window-order-again", agents, acting = "agents-acting", blocker, streaming, loginSource = "login-source", logins, updates, updatesAgain = "updates-again" }
     let kind: Kind
     /// Where scripts/check-server.py answers.
     let origin: String

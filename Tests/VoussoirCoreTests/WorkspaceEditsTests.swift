@@ -257,3 +257,27 @@ private struct Fixture {
     #expect(x.workspace == before)
     #expect(CommandBar.suggestions(for: "lonely", in: x.workspace).count == 1)
 }
+
+@Test func aRowMovesAmongThoseBesideIt() {
+    var x = Fixture()
+    func rows() -> [[UUID]] { [x.workspace.activeSpace.pinned.map(\.id), x.workspace.activeSpace.today.map(\.id)] }
+    // A pane takes its split along.
+    #expect(did { x.workspace.shift(x.c.id, by: -1) } && did { x.workspace.shift(x.d.id, by: 1) })
+    #expect(rows() == [[x.split.id, x.folder.id], [x.e.id, x.d.id]])
+    // Nothing goes past an end, nor out of its folder.
+    #expect(!did { x.workspace.shift(x.d.id, by: 1) } && !did { x.workspace.shift(x.split.id, by: -1) } && !did { x.workspace.shift(x.a.id, by: 1) })
+    #expect(!did { x.workspace.shift(x.g.id, by: 1) } && !did { x.workspace.shift(UUID(), by: 1) })
+    #expect(rows() == [[x.split.id, x.folder.id], [x.e.id, x.d.id]])
+    #expect(x.workspace.activeSpace.pinned.folders.map(\.id) == [x.folder.id])
+}
+
+@Test func rowsMoveInsideFoldersAndAmongFavorites() {
+    let a = tab("a", home: "a"), b = tab("b", home: "b"), c = tab("c", home: "c"), d = tab("d", home: "d")
+    let inner = Folder(name: "Inner", children: [.tab(a), .tab(b)]), outer = Folder(name: "Outer", children: [.folder(inner)]), last = Folder(name: "Last")
+    let space = Space(name: "Work", profileID: "Default", pinned: [.folder(outer), .folder(last)])
+    var workspace = Workspace(profiles: [Profile(id: "Default", name: "Me", favorites: [c, d])], spaces: [space], activeSpaceID: space.id)
+    #expect(workspace.activeSpace.pinned.folders.map(\.name) == ["Outer", "Inner", "Last"])
+    #expect(did { workspace.shift(b.id, by: -1) } && did { workspace.shift(c.id, by: 1) })
+    #expect(workspace.activeTabs.map(\.url) == ["d", "c", "b", "a"])
+    #expect(!did { workspace.shift(inner.id, by: 1) } && !did { workspace.shift(d.id, by: -1) })
+}
