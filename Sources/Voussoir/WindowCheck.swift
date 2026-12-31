@@ -313,8 +313,13 @@ enum WindowCheck {
 
     private struct FullScreenState: Codable { let views: [WindowView], row: [String] }
 
+    /// The order to go back to. Not there when this Mac's spaces are not fit for it.
+    private static func orderFile(_ request: CheckRequest) -> URL { request.folder.appending(path: "window-order.json") }
+    private static var isMachine: Bool { ProcessInfo.processInfo.environment["CI"] != nil }
+
     /// Two full screen windows with another app's between them. The user quits then.
     static func runOrder(_ request: CheckRequest, app: AppDelegate) {
+        try? FileManager.default.removeItem(at: orderFile(request))
         Task {
             let first = app.windows[0]
             await first.enterFullScreen()
@@ -333,7 +338,6 @@ enum WindowCheck {
             var row: [String] { Spaces.row(of: app.windows) }
             // Another desktop or display makes for another row. Nothing is moved there.
             guard Spaces.displays.count == 1, row.count == 4, let display = Spaces.displays.first, let one = row.firstIndex(of: "0"), let two = row.firstIndex(of: "1") else {
-                let isMachine = ProcessInfo.processInfo.environment["CI"] != nil
                 print("\(isMachine ? "FAIL" : "SKIP") the order of windows: it takes one display with one desktop: \(row)")
                 print("DONE failures=\(isMachine ? 1 : 0)")
                 return NSApp.terminate(nil)
@@ -348,7 +352,7 @@ enum WindowCheck {
             }
             let isThere = row == wanted
             print("\(isThere ? "PASS" : "FAIL") another app's window is between two of ours: \(row)")
-            save(app, for: request)
+            if isThere { try? JSONEncoder().encode(row).write(to: orderFile(request)) }
             print("DONE failures=\(isThere ? 0 : 1)")
             NSApp.terminate(nil)
         }
@@ -363,10 +367,9 @@ enum WindowCheck {
                 if !passed { failures += 1 }
                 print("\(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": \(detail ?? "nil")")")
             }
-            let old = (try? JSONDecoder().decode(FullScreenState.self, from: Data(contentsOf: file(request))))?.row ?? []
-            guard old.count == 4 else {
-                print("SKIP the order of windows: there is none to go back to")
-                print("DONE failures=0")
+            guard let old = try? JSONDecoder().decode([String].self, from: Data(contentsOf: orderFile(request))) else {
+                print("\(isMachine ? "FAIL" : "SKIP") the order of windows: there is none to go back to")
+                print("DONE failures=\(isMachine ? 1 : 0)")
                 return NSApp.terminate(nil)
             }
             var row: [String] { Spaces.row(of: app.windows) }
