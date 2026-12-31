@@ -17,7 +17,7 @@ struct CommandBarOverlay: View {
     private var suggestions: [CommandBar.Suggestion] { CommandBar.suggestions(for: text, in: model.workspace) }
 
     var body: some View {
-        let rows = suggestions
+        let rows = suggestions, current = chosen(of: rows)
         ZStack(alignment: .top) {
             Color.black.opacity(0.001).contentShape(.rect).onTapGesture(perform: close).accessibilityHidden(true)
             VStack(spacing: 0) {
@@ -26,8 +26,8 @@ struct CommandBarOverlay: View {
                     BarField(prompt: "Search or enter an address", text: $text, size: 18) { command in
                         switch command {
                         case #selector(NSResponder.insertNewline): run(rows)
-                        case #selector(NSResponder.moveDown): choose(selection + 1, of: rows)
-                        case #selector(NSResponder.moveUp): choose(selection - 1, of: rows)
+                        case #selector(NSResponder.moveDown): choose(chosen(of: rows) + 1, of: rows)
+                        case #selector(NSResponder.moveUp): choose(chosen(of: rows) - 1, of: rows)
                         case #selector(NSResponder.cancelOperation): close()
                         default: return false
                         }
@@ -40,7 +40,7 @@ struct CommandBarOverlay: View {
                     Divider()
                     VStack(spacing: 2) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            SuggestionRow(model: model, suggestion: row, isSelected: index == selection)
+                            SuggestionRow(model: model, suggestion: row, isSelected: index == current)
                                 .onContinuousHover { if case .active = $0, NSEvent.mouseLocation != restingPointer { selection = index } }
                                 .onTapGesture { perform(row) }
                                 .accessibilityAction { perform(row) }
@@ -66,15 +66,19 @@ struct CommandBarOverlay: View {
         model.focusPage()
     }
 
+    /// There can be fewer rows than when it was chosen, as tabs come and go.
+    private func chosen(of rows: [CommandBar.Suggestion]) -> Int { min(selection, max(rows.count - 1, 0)) }
+
     /// The keyboard stays in the text field, so VoiceOver would not notice.
-    private func choose(_ index: Int, of rows: [CommandBar.Suggestion]) {
-        guard rows.indices.contains(index) else { return }
+    private func choose(_ wanted: Int, of rows: [CommandBar.Suggestion]) {
+        guard !rows.isEmpty else { return }
+        let index = min(max(wanted, 0), rows.count - 1)
         (selection, restingPointer) = (index, NSEvent.mouseLocation)
         announce(rows[index].spoken(searchName: model.workspace.preferences.searchName))
     }
 
     private func run(_ rows: [CommandBar.Suggestion]) {
-        if rows.indices.contains(selection) { perform(rows[selection]) }
+        if !rows.isEmpty { perform(rows[chosen(of: rows)]) }
     }
 
     private func perform(_ suggestion: CommandBar.Suggestion) {

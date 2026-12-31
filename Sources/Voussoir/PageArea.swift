@@ -174,7 +174,10 @@ final class PageArea: NSView {
     private final class Gap: NSView {
         private let model: BrowserModel
         private let index: Int
-        private var split: Split? { model.visibleTabs.first.flatMap { model.workspace.split(with: $0.id) } }
+        /// The one on screen, if it still has a pane on either side. This view goes a moment after a pane has.
+        private var split: Split? {
+            model.visibleTabs.first.flatMap { model.workspace.split(with: $0.id) }.flatMap { $0.fractions.indices.contains(index + 1) ? $0 : nil }
+        }
 
         init(model: BrowserModel, index: Int) {
             (self.model, self.index) = (model, index)

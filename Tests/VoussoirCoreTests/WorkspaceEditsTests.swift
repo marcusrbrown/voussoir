@@ -270,3 +270,14 @@ private struct Fixture {
     #expect(rows() == [[x.split.id, x.folder.id], [x.e.id, x.d.id]])
     #expect(x.workspace.activeSpace.pinned.folders.map(\.id) == [x.folder.id])
 }
+
+@Test func rowsMoveInsideFoldersAndAmongFavorites() {
+    let a = tab("a", home: "a"), b = tab("b", home: "b"), c = tab("c", home: "c"), d = tab("d", home: "d")
+    let inner = Folder(name: "Inner", children: [.tab(a), .tab(b)]), outer = Folder(name: "Outer", children: [.folder(inner)]), last = Folder(name: "Last")
+    let space = Space(name: "Work", profileID: "Default", pinned: [.folder(outer), .folder(last)])
+    var workspace = Workspace(profiles: [Profile(id: "Default", name: "Me", favorites: [c, d])], spaces: [space], activeSpaceID: space.id)
+    #expect(workspace.activeSpace.pinned.folders.map(\.name) == ["Outer", "Inner", "Last"])
+    #expect(did { workspace.shift(b.id, by: -1) } && did { workspace.shift(c.id, by: 1) })
+    #expect(workspace.activeTabs.map(\.url) == ["d", "c", "b", "a"])
+    #expect(!did { workspace.shift(inner.id, by: 1) } && !did { workspace.shift(d.id, by: -1) })
+}

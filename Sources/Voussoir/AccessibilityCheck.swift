@@ -4,8 +4,9 @@ import VoussoirCore
 
 /// Goes through the app the way VoiceOver does: by the names, values and actions in its accessibility tree.
 enum AccessibilityCheck {
-    /// What VoiceOver was asked to say.
+    /// What VoiceOver was asked to say, while the check runs. It can be about private tabs.
     static var announced: [String] = []
+    static var isRecording = false
 
     /// A part of the tree. SwiftUI's and Chromium's know some of AppKit's methods each, so every one is asked for first.
     struct Element {
@@ -88,6 +89,9 @@ enum AccessibilityCheck {
             }
             @MainActor func type(_ text: String) { (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
 
+            announce("Before the check")
+            check("nothing is recorded outside the check", announced.isEmpty, announced)
+            isRecording = true
             turnOn()
             model.open("\(request.origin)/form")
             check("a page's own parts are there", await UICheck.until(seconds: 15) { find("AXButton", "Save it") != nil }, all().map(\.line).joined(separator: "\n"))
@@ -137,8 +141,17 @@ enum AccessibilityCheck {
             announced = []
             hit("\u{F701}", 125)
             check("an arrow key says what it has chosen", await UICheck.until { announced.count == 1 && rows(in: main).filter(\.isSelected).map(\.label) == announced }, (announced, rows(in: main).map(\.line)))
+            // Tabs can go, or get other titles, while the bar is open.
+            for _ in 0..<10 { hit("\u{F701}", 125) }
+            let before = rows(in: main).count
+            ["webkit", "news"].forEach { model.delete(id($0)) }
+            check("with fewer results, the last one is chosen", await UICheck.until { rows(in: main).count < before && rows(in: main).last?.isSelected == true }, rows(in: main).map(\.line))
+            announced = []
+            hit("\u{F700}", 126)
+            check("the arrow keys go on from there", await UICheck.until { rows(in: main).dropLast().last?.isSelected == true } && announced == rows(in: main).filter(\.isSelected).map(\.label), (announced, rows(in: main).map(\.line)))
             check("the bar has a name", find("AXGroup", "Command Bar") != nil, ours())
-            model.commandBar = nil
+            hit("\r", 36)
+            check("and Return takes it", await UICheck.until { model.commandBar == nil }, model.commandBar)
 
             model.open("\(request.origin)/form")
             _ = await UICheck.until { model.selectedTab?.title == "Page form" && model.currentPage?.isLoading == false }

@@ -5,7 +5,7 @@ import VoussoirCore
 /// Has VoiceOver say something that otherwise only shows.
 func announce(_ text: String) {
     #if DEBUG
-    AccessibilityCheck.announced.append(text)
+    if AccessibilityCheck.isRecording { AccessibilityCheck.announced.append(text) }
     #endif
     NSAccessibility.post(element: NSApp.mainWindow ?? NSApp as Any, notification: .announcementRequested, userInfo: [
         .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue,
