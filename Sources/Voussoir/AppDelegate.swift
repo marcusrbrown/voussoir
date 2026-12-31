@@ -151,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 last?.window?.makeKeyAndOrderFront(nil)
             } else {
                 let opened = windows, input = UserInput()
+                LastInput.follow()
                 Task {
                     // One without a record of its place. One after another, as macOS refuses a second while it moves the first.
                     for controller in fullScreen where !controller.isInFullScreen { await controller.enterFullScreen() }
@@ -328,6 +329,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+    }
+}
+
+/// What the user last did in any of our windows.
+enum LastInput {
+    enum Kind { case click, middleClick, key }
+
+    /// The checks set their own.
+    static var value: (kind: Kind, hasCommand: Bool) = (.click, false)
+    private static var monitor: Any?
+
+    static func follow() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .otherMouseDown, .keyDown]) { event in
+            value = (event.type == .keyDown ? .key : event.type == .otherMouseDown ? .middleClick : .click, event.modifierFlags.contains(.command))
+            return event
+        }
     }
 }
 

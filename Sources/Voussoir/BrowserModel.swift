@@ -383,6 +383,20 @@ extension BrowserModel: PageDelegate {
         }
     }
 
+    /// A pinned tab or favorite is a place the user comes back to, so links away from it don't take it along.
+    func page(_ page: Page, peeksAt url: String, from link: String, newTab: Bool) -> Bool {
+        // A link in a glance opens there. An agent goes where it clicks.
+        guard workspace.preferences.peeksFromPinned, let id = id(of: page), let home = workspace.tab(id)?.home, session.agentWork[id] == nil else { return false }
+        return Links.peek(from: page.url, home: home, link: link, to: url, opensTab: newTab)
+    }
+
+    func pageBecameDownload(_ page: Page) {
+        // An empty tab stays, as the user may have opened it.
+        guard let id = session.opener(of: page) else { return }
+        session.setGlance(nil, over: id)
+        if id == workspace.activeSpace.selectedTabID { focusPage() }
+    }
+
     func page(_ page: Page, handsOff url: String) {
         if let id = id(of: page) { replacePage(of: id, with: url) } else { self.page(page, opensWindow: url, .glance) }
     }
