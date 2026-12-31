@@ -88,7 +88,7 @@ extension Workspace {
     }
 
     /// Shows a tab, switching to its space if it is in another one.
-    public mutating func select(_ id: Tab.ID, now: Date = .now) {
+    public mutating func select(_ id: Tab.ID) {
         switch section(of: id) {
         case .pinned(let spaceID), .today(let spaceID): activeSpaceID = spaceID
         case .favorites(let profileID):
@@ -97,10 +97,15 @@ extension Workspace {
             activeSpaceID = space.id
         case nil: return
         }
-        // The tab being left was in use until now.
-        if let left = activeSpace.selectedTabID { updateTab(left) { $0.lastActiveAt = now } }
         activeSpace.selectedTabID = id
-        updateTab(id) { $0.lastActiveAt = now }
+    }
+
+    /// Notes when tabs were used, after another one than `left` may have been selected. That one was in use until now.
+    public mutating func noteUse(after left: Tab.ID?, now: Date = .now) {
+        guard activeSpace.selectedTabID != left else { return }
+        if let left { updateTab(left) { $0.lastActiveAt = now } }
+        // A little later, so that the order is clear.
+        if let id = activeSpace.selectedTabID { updateTab(id) { $0.lastActiveAt = now + 0.001 } }
     }
 
     /// Closes a tab: a Today tab goes to the archive, a pinned tab or favorite stays in the sidebar at its home address.
@@ -146,12 +151,12 @@ extension Workspace {
 
     /// Puts an archived tab back in its space, or in the active one if that space is gone.
     @discardableResult
-    public mutating func restore(_ id: Tab.ID, now: Date = .now) -> Bool {
+    public mutating func restore(_ id: Tab.ID) -> Bool {
         guard let index = archive.firstIndex(where: { $0.id == id }) else { return false }
         let archived = archive.remove(at: index)
         let target = spaces.firstIndex { $0.id == archived.spaceID } ?? spaces.firstIndex { $0.id == activeSpaceID }!
         spaces[target].today.insert(.tab(archived.tab), at: 0)
-        select(id, now: now)
+        select(id)
         return true
     }
 }

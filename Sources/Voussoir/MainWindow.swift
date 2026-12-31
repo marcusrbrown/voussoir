@@ -151,6 +151,8 @@ final class MainView: NSView {
     private let backing = SidebarBacking()
     private let pages: PageArea
     private var overlay: NSView?
+    private var switcher: NSView?
+    private var picturing: Task<Void, Never>?
     private var findBar: NSView?
     private var shownBar: BrowserModel.CommandBarMode?
     private var foundPage: Page?
@@ -199,6 +201,23 @@ final class MainView: NSView {
             needsLayout = true
         }
         track { [weak self] in self?.updateOverlays() }
+        track { [weak self] in
+            guard let self else { return }
+            switcher?.removeFromSuperview()
+            switcher = self.model.switcher.flatMap { $0.isShown ? $0 : nil }.map { add(TabSwitcherView(model: self.model, switcher: $0, width: bounds.width), fills: false) }
+            needsLayout = true
+        }
+        // Once a page has settled.
+        track { [weak self] in
+            guard let model = self?.model else { return }
+            let tabs = model.visibleTabs.map(\.id)
+            guard !tabs.contains(where: { model.pages[$0]?.isLoading != false }) else { return }
+            self?.picturing?.cancel()
+            self?.picturing = Task { [weak model] in
+                try? await Task.sleep(for: .seconds(1))
+                if let model, !Task.isCancelled { tabs.filter(model.draws).forEach(model.session.takePicture) }
+            }
+        }
         track { [weak self] in
             guard let self else { return }
             let model = self.model
@@ -306,7 +325,7 @@ final class MainView: NSView {
     func isSidebar(at point: NSPoint) -> Bool { hitTest(convert(point, to: superview))?.isDescendant(of: sidebar) == true }
 
     /// What covers the pages, back to front.
-    var overlays: [NSView] { (backing.isHidden ? [] : [backing, sidebar]) + [findBar, overlay].compactMap { $0 } }
+    var overlays: [NSView] { (backing.isHidden ? [] : [backing, sidebar]) + [findBar, overlay, switcher].compactMap { $0 } }
 
     private func add(_ view: some View, fills: Bool) -> NSView {
         let host = NSHostingView(rootView: view)
@@ -335,6 +354,10 @@ final class MainView: NSView {
             : NSRect(
                 x: left, y: gap, width: max(bounds.width - left - gap, 0),
                 height: max(bounds.height - 2 * gap, 0))
+        if let switcher {
+            let size = switcher.fittingSize
+            switcher.frame = NSRect(x: ((bounds.width - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
+        }
         if let findBar {
             let size = findBar.fittingSize
             pages.layoutSubtreeIfNeeded()

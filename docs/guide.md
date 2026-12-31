@@ -24,6 +24,18 @@ A button that leads to another site, as many sign-in buttons do, opens in the ta
 
 To have links in pinned tabs and favorites open like all others, turn off **Open links that leave a pinned tab over its page** in Settings (Command-Comma).
 
+## Go back to a recent tab
+
+Press Control-Tab and let go: you are back in the tab you came from. Do it again to return.
+
+To choose from the five tabs used last, in all spaces, hold Control and press Tab. They appear with pictures while you hold Control.
+
+- Press Tab again to move on, or Shift-Tab to move back.
+- Let go of Control to open the chosen one. A click on it does the same.
+- Press Esc to stay where you are.
+
+A split view counts as one. A tab that you have just opened behind the others comes first. Pinned tabs and favorites that you have closed are left out.
+
 ## Keyboard shortcuts
 
 | Keys | What they do |
@@ -34,6 +46,7 @@ To have links in pinned tabs and favorites open like all others, turn off **Open
 | Shift-Command-T | Reopen the tab closed last |
 | Command-D | Pin or unpin the tab |
 | Command-1 to Command-9 | Go to a tab by its place in the sidebar |
+| Control-Tab | Go back to the tab you came from, or choose a recent one |
 | Option-Command-Down Arrow, Option-Command-Up Arrow | Next and previous tab in the sidebar |
 | Option-Shift-Command-Down Arrow, Option-Shift-Command-Up Arrow | Move the tab down or up |
 | Control-1 to Control-9 | Go to a space by its place |

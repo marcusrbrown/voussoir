@@ -666,10 +666,10 @@ enum UICheck {
         limit()
     }
 
-    private static func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = .command) {
+    static func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = .command, code: UInt16 = 0) {
         let event = NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
-            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)!
+            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code)!
         _ = NSApp.mainMenu!.performKeyEquivalent(with: event)
     }
 
