@@ -25,7 +25,7 @@ Sources/
   VoussoirCore/   Models, importers, decisions
   Voussoir/       The app; ChromiumPage.swift and WebKitPage.swift are the two kinds of page, Engine.swift starts and stops Chromium,
                   Session.swift ties tabs to pages, BrowserModel.swift is one window's state,
-                  AgentCommand.swift is `Voussoir --mcp`, AgentServer.swift answers it, AgentHands.swift works on the page, UICheck.swift and EngineCheck.swift are debug-only checks
+                  AgentCommand.swift is `Voussoir --mcp`, AgentServer.swift answers it, AgentHands.swift works on the page, Updater.swift builds and installs updates with resources/update.sh, UICheck.swift and EngineCheck.swift are debug-only checks
   CraEngine/      Vendored engine header
 Tests/            Unit tests for VoussoirCore
 scripts/          Build, test, engine pin; draw-icon.swift draws the icon and docs/images

@@ -245,13 +245,15 @@ enum UICheck {
                 hit("\u{1b}", 53)
                 check("Esc closes it too", await until { model.glance == nil && main.glance == nil }, model.glance)
                 await again()
-                // Straight to the view, as a window that is not in front takes the first click for itself.
+                // Straight to the view, as a window that is not in front takes the first click for itself. It can be too new to have a size.
+                main.layoutSubtreeIfNeeded()
+                let size = main.glance?.bounds.size
                 if let glance = main.glance {
                     let beside = glance.convert(NSPoint(x: 12, y: glance.bounds.midY), to: nil)
                     let view = main.hitTest(main.convert(beside, to: main.superview))
                     if let view, GlanceView.around(view) === glance { view.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: beside, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: app.mainWindow!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
                 }
-                check("and so does a click beside it", await until { model.glance == nil && main.glance == nil } && model.selectedTab?.id == tab, model.glance)
+                check("and so does a click beside it", await until { model.glance == nil && main.glance == nil } && model.selectedTab?.id == tab, size)
                 await again()
                 let page = model.glance
                 press("o")

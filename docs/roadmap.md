@@ -18,5 +18,5 @@ The published engine carries Cra's team ID, bundle ID and Keychain item name ([0
 ## Release
 
 - An own name for the Keychain item, which needs our own engine build
-- Developer ID signing, notarization, automatic updates
+- Developer ID signing, notarization, and updates from GitHub releases with Sparkle, for Macs that did not build their copy ([0004](decisions/0004-updates.md))
 - Homebrew cask

@@ -5,7 +5,7 @@ import VoussoirCore
 
 /// What scripts/check-app.sh asks for. In the environment, because AppKit and Chromium both open loose arguments as links.
 struct CheckRequest {
-    enum Kind: String { case engine, ui, downloads, privateWindow = "private", windows, windowsAgain = "windows-again", fullScreen = "full-screen", fullScreenAgain = "full-screen-again", order = "window-order", orderAgain = "window-order-again", agents, acting = "agents-acting", blocker, streaming, loginSource = "login-source", logins }
+    enum Kind: String { case engine, ui, downloads, privateWindow = "private", windows, windowsAgain = "windows-again", fullScreen = "full-screen", fullScreenAgain = "full-screen-again", order = "window-order", orderAgain = "window-order-again", agents, acting = "agents-acting", blocker, streaming, loginSource = "login-source", logins, updates, updatesAgain = "updates-again" }
     let kind: Kind
     /// Where scripts/check-server.py answers.
     let origin: String
@@ -15,6 +15,8 @@ struct CheckRequest {
     let source: URL
     /// scripts/neighbor.swift, for the full screen check.
     let neighbor: String?
+    /// For the check of updates: a repository in place of ours, and its only commit.
+    let upstream: (repository: String, commit: String)
 
     init?(environment: [String: String] = ProcessInfo.processInfo.environment) {
         guard let kind = environment["VOUSSOIR_CHECK"].flatMap(Kind.init), let origin = environment["VOUSSOIR_CHECK_ORIGIN"],
@@ -22,6 +24,7 @@ struct CheckRequest {
         self.kind = kind
         self.origin = origin
         neighbor = environment["VOUSSOIR_CHECK_NEIGHBOR"]
+        upstream = (environment["VOUSSOIR_CHECK_UPSTREAM"] ?? "", environment["VOUSSOIR_CHECK_COMMIT"] ?? "")
         self.folder = URL(fileURLWithPath: folder, isDirectory: true)
         source = URL(fileURLWithPath: environment["VOUSSOIR_CHECK_SOURCE"] ?? folder, isDirectory: true)
     }

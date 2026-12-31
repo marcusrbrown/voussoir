@@ -24,11 +24,12 @@ A small, open-source, Mac-native browser to replace Arc. A voussoir is one of th
 - Private windows, with ad blocking, that leave no tabs, history or logins behind
 - A local API for agents: use tabs over MCP, and click and type in them, once you allow it
 - Downloads that go straight to the Downloads folder, in a list that is kept between launches
+- Updates that Voussoir builds itself, for copies built and signed on your Mac
 - Import of Arc's spaces, tabs, folders, splits, favorites, link rules and site icons, and in a signed build its logins, passwords, cards, history and site data
 
-Not yet: Touch ID passkeys, automatic updates. [The roadmap](docs/roadmap.md) has the order.
+Not yet: Touch ID passkeys, releases to download. [The roadmap](docs/roadmap.md) has the order.
 
-No account and no telemetry. On its own, Voussoir contacts GitHub for uBlock Origin (unless ad blocking is off) and the Chromium services that update extensions, certificate lists and Safe Browsing lists.
+No account and no telemetry. On its own, Voussoir contacts GitHub for uBlock Origin (unless ad blocking is off) and, where it can update itself, for the newest version (unless that is off), and the Chromium services that update extensions, certificate lists and Safe Browsing lists.
 
 ## Agents
 

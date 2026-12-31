@@ -21,6 +21,8 @@ final class Session {
     let favicons: FaviconStore
     let extensions: Extensions
     let downloads: Downloads
+    /// Nil where the app can't update itself, and in a private window.
+    var updater: Updater?
     /// Tabs an agent has opened or read, and its name, until the user goes to them.
     var agentMarks: [Tab.ID: String] = [:]
     /// What agents are doing on pages right now.

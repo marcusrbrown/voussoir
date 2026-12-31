@@ -114,6 +114,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ChromiumPage.watchForCrashes()
         let session = Session(paths: paths, blocksAds: workspace.blocksAds)
         self.session = session
+        session.updater = Updater(source: .own, paths: paths)
+        session.updater?.start { [weak session] in session?.windows.last?.workspace.preferences.updatesItself == true }
         session.openPrivately = { [weak self] in self?.openPrivateWindow($0) }
         session.openWindow = { [weak self] in self?.openNewWindow(($0, $1)) }
         for view in views.isEmpty ? [nil] : views.map(Optional.init) {
@@ -313,8 +315,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// Once Chromium has stopped.
+    func finish() { session?.updater?.finish() }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         session?.save()
+        session?.updater?.willQuit()
         guard ([session].compactMap { $0 } + privateWindows.map(\.model.session)).contains(where: \.downloads.isRunning) else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit while a download is running?"

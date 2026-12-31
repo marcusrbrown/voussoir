@@ -83,6 +83,10 @@ enum Menus {
         menu("Voussoir", [
             system("About Voussoir", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
+            command("Check for Updates…", isOn: { main.session.updater?.isBusy == false ? false : nil }) {
+                SettingsWindow.show(model: main, app: app)
+                main.session.updater?.check(byUser: true)
+            },
             command("Settings…", ",") { SettingsWindow.show(model: main, app: app) },
             .separator(),
             command("Extensions") {

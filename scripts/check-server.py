@@ -2,6 +2,7 @@
 the ones it got, /file is a download, /slow is one that takes two seconds, as the page /late does, and /slower twenty. /form has things to click and fill in, and lists what it got. Prints its port."""
 import html
 import http.server
+import json
 import time
 
 FORM = """<p id=log style="position: fixed; top: 0; right: 0; width: 40%; pointer-events: none"></p><button onclick="note('clicked')">Save it</button>
@@ -18,6 +19,17 @@ addEventListener('keydown', () => { if (event.key == 'Enter') note('enter') });
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        # In GitHub's place, for the check of updates: /github/<newest commit>/<how main and that one compare with the app's>/...
+        if self.path.startswith("/github/"):
+            _, _, commit, both, *rest = self.path.split("/")
+            status = both.split("-")[0 if self.path.endswith("...main") else -1]
+            run = {"head_sha": commit, "head_branch": "main", "event": "push", "conclusion": "success"}
+            body = json.dumps({"workflow_runs": [run]} if rest[0] == "actions" else {"status": status}).encode()
+            self.send_response(404 if rest[0] == "compare" and status == "unknown" else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         name = html.escape(self.path.split("?")[0].strip("/") or "home")
         if name == "cookies":
             name = html.escape(f"cookies {self.headers.get('Cookie', 'none')}")
