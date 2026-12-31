@@ -395,7 +395,7 @@ private final class SidebarResizer: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
-    override func accessibilityValue() -> Any? { "\(Int(frame.midX)) points" }
+    override func accessibilityValue() -> Any? { "\(Int(frame.minX + 4)) points" }
     override func accessibilityPerformIncrement() -> Bool { onStep?(20); return true }
     override func accessibilityPerformDecrement() -> Bool { onStep?(-20); return true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }

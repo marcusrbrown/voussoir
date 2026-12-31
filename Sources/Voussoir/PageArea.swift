@@ -49,7 +49,7 @@ final class PageArea: NSView {
             }
             if !card.isStandIn {
                 CrashCover.update(card.page, in: card)
-                AgentBar.update(model, id, in: card)
+                if AgentBar.update(model, id, in: card), let work = model.session.agentWork[id] { announce("\(work.agent) is working on this page") }
             }
             card.isHidden = fills && id != selected
             card.setStyle(rounded: !fills && model.isSidebarVisible, focused: order.count > 1 && id == selected && !fills)
@@ -301,11 +301,15 @@ struct AgentBar: View {
     let model: BrowserModel
     let id: Tab.ID
 
-    static func update(_ model: BrowserModel, _ id: Tab.ID, in card: CardView) {
+    /// True when the bar is new.
+    @discardableResult
+    static func update(_ model: BrowserModel, _ id: Tab.ID, in card: CardView) -> Bool {
         let bar = card.subviews.first { $0 is NSHostingView<AgentBar> }
-        guard let work = model.session.agentWork[id] else { return bar?.removeFromSuperview() ?? () }
-        guard bar == nil else { return }
-        announce("\(work.agent) is working on this page")
+        guard model.session.agentWork[id] != nil else {
+            bar?.removeFromSuperview()
+            return false
+        }
+        guard bar == nil else { return false }
         let host = NSHostingView(rootView: AgentBar(model: model, id: id))
         host.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(host, positioned: .above, relativeTo: card.page.view)
@@ -313,6 +317,7 @@ struct AgentBar: View {
             host.centerXAnchor.constraint(equalTo: card.centerXAnchor), host.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
             host.widthAnchor.constraint(lessThanOrEqualTo: card.widthAnchor, constant: -32),
         ])
+        return true
     }
 
     var body: some View {

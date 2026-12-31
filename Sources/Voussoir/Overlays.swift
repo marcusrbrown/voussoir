@@ -41,7 +41,7 @@ struct CommandBarOverlay: View {
                     VStack(spacing: 2) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                             SuggestionRow(model: model, suggestion: row, isSelected: index == selection)
-                                .onHover { if $0, NSEvent.mouseLocation != restingPointer { selection = index } }
+                                .onContinuousHover { if case .active = $0, NSEvent.mouseLocation != restingPointer { selection = index } }
                                 .onTapGesture { perform(row) }
                                 .accessibilityAction { perform(row) }
                         }

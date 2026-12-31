@@ -54,6 +54,14 @@ enum AccessibilityCheck {
         NSApp.perform(Selector(setValue), with: NSNumber(value: true), with: "AXEnhancedUserInterface")
     }
 
+    /// Has the app believe that one of macOS's display settings is on.
+    private static func pretend(_ setting: String) {
+        guard let method = class_getInstanceMethod(NSWorkspace.self, Selector(setting)) else { return print("FAIL no setting \(setting)") }
+        let isOn: @convention(block) (AnyObject) -> Bool = { _ in true }
+        method_setImplementation(method, imp_implementationWithBlock(isOn))
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: NSWorkspace.shared)
+    }
+
     /// The command bar's rows.
     static func rows(in main: MainView) -> [Element] {
         tree(main, intoPages: false).first { $0.role == "AXGroup" && $0.label == "Command Bar" }.map { tree($0.object).filter { $0.role == "AXButton" } } ?? []
@@ -153,13 +161,26 @@ enum AccessibilityCheck {
             (model.currentPage as? ChromiumPage)?.load("chrome://crash")
             check("so is a crash", await UICheck.until(seconds: 15) { announced.contains("This page crashed") && find("AXButton", "Load It Again") != nil }, (announced, ours()))
 
-            // More contrast, in both appearances.
+            // macOS's settings, as if the user had switched them on.
             model.select(left)
-            for (appearance, name) in [(NSAppearance.Name.accessibilityHighContrastAqua, "26-more-contrast"), (.accessibilityHighContrastDarkAqua, "27-more-contrast-dark")] {
-                window.appearance = NSAppearance(named: appearance)
-                try? await Task.sleep(for: .milliseconds(500))
+            main.layoutSubtreeIfNeeded()
+            @MainActor func picture(_ name: String) async {
+                try? await Task.sleep(for: .milliseconds(600))
                 await UICheck.snapshot(main, model: model, to: request.folder.appending(path: "\(name).png"))
             }
+            await picture("26-no-setting")
+            let plain = UICheck.drawing(of: main).tiffRepresentation
+            pretend("accessibilityDisplayShouldDifferentiateWithoutColor")
+            await picture("27-without-color")
+            check("without color, the chosen tab looks different", UICheck.drawing(of: main).tiffRepresentation != plain, nil)
+            pretend("accessibilityDisplayShouldIncreaseContrast")
+            for (appearance, name) in [(NSAppearance.Name.accessibilityHighContrastAqua, "28-more-contrast"), (.accessibilityHighContrastDarkAqua, "29-more-contrast-dark")] {
+                window.appearance = NSAppearance(named: appearance)
+                await picture(name)
+            }
+            pretend("accessibilityDisplayShouldReduceTransparency")
+            model.commandBar = .newTab
+            await picture("30-less-transparency")
             print("DONE failures=\(failures)")
             NSApp.terminate(nil)
         }
