@@ -186,7 +186,12 @@ enum SwitcherCheck {
             tab()
             _ = await UICheck.until { model.switcher?.isShown == true }
             main.layoutSubtreeIfNeeded()
-            let cards = AccessibilityCheck.tree(main, intoPages: false).first { $0.label == "Recent Tabs" }.map { AccessibilityCheck.tree($0.object).filter { $0.role == "AXButton" } } ?? []
+            @MainActor func buttons() -> [AccessibilityCheck.Element] {
+                AccessibilityCheck.tree(main, intoPages: false).first { $0.label == "Recent Tabs" }.map { AccessibilityCheck.tree($0.object).filter { $0.role == "AXButton" } } ?? []
+            }
+            // SwiftUI makes them some time after the cards.
+            _ = await UICheck.until { !buttons().isEmpty }
+            let cards = buttons()
             let third = model.switcher?.rows[2]
             check("the cards are buttons, and one is selected", cards.map(\.label) == model.switcher?.rows.map(\.name) && cards.map(\.isSelected) == [false, true, false, false, false], cards.map(\.line))
             check("any of them can be pressed", cards.count > 2 && cards[2].press() && model.selectedTab?.id == third?.target && model.switcher == nil, state())

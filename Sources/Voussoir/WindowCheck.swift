@@ -258,7 +258,75 @@ enum WindowCheck {
             check("a click into it brings it forward right there", wasBehind && NSApp.isActive && Spaces.active == there && little?.isKeyWindow == true, "\(wasBehind) \(NSApp.isActive) \(String(describing: Spaces.active)) \(String(describing: there))")
             little?.cancelOperation(nil)
             check("and Esc leaves it open", little?.isVisible == true, nil)
-            little?.close()
+            let size = UserDefaults.standard.string(forKey: LittleWindowController.sizeKey), ours = NSSize(width: 900, height: 600)
+            if size == nil, let area = little?.screen?.visibleFrame { check("it is large", little?.frame == LittleWindowSize.frame(saved: nil, on: area), little?.frame) }
+            if let little { little.setFrame(NSRect(origin: little.frame.origin, size: ours), display: true) }
+            @MainActor func isBack() -> Bool { !NSApp.isActive && NSWorkspace.shared.frontmostApplication?.processIdentifier == neighbor.processIdentifier && Spaces.active == there }
+            little?.performClose(nil)
+            check("closing it goes back to the other app", await UICheck.until { little?.isVisible == false } && isBack(), "\(String(describing: NSWorkspace.shared.frontmostApplication)) \(String(describing: Spaces.active))")
+            try? await Task.sleep(for: .seconds(1.5))
+            check("for good", isBack() && LittleWindowController.latest == nil, "\(String(describing: NSApp.keyWindow?.title)) \(String(describing: Spaces.active))")
+
+            // The close button, while the user is in the other app.
+            // The link comes through macOS, which brings Voussoir forward, so that the other app can come forward again.
+            let link = Process()
+            link.executableURL = URL(filePath: "/usr/bin/open")
+            link.arguments = ["-a", Bundle.main.bundlePath, "\(request.origin)/zero"]
+            try? link.run()
+            _ = await UICheck.until { LittleWindowController.latest?.currentPage.title == "Page zero" && NSWorkspace.shared.frontmostApplication == .current }
+            check("a link that comes through macOS is from the other app", LittleWindowController.latest?.caller?.processIdentifier == neighbor.processIdentifier, LittleWindowController.latest?.caller)
+            NSRunningApplication(processIdentifier: neighbor.processIdentifier)?.activate()
+            let isAway = await UICheck.until { isBehind() }
+            check("the next one has the size that the user gave it", LittleWindowController.latest?.window?.frame.size == ours, LittleWindowController.latest?.window?.frame)
+            UserDefaults.standard.set(size, forKey: LittleWindowController.sizeKey)
+            if let zero = LittleWindowController.latest?.window, let button = zero.standardWindowButton(.closeButton) {
+                let place = zero.convertPoint(toScreen: button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)), top = NSScreen.screens[0].frame.height
+                @MainActor func post(_ type: CGEventType) async {
+                    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: place.x, y: top - place.y), mouseButton: .left)?.post(tap: .cghidEventTap)
+                    try? await Task.sleep(for: .milliseconds(120))
+                }
+                // A real click, so only on a machine of its own and only onto this window.
+                @MainActor func isOurs() -> Bool { isMachine && isBehind() && NSWindow.windowNumber(at: place, belowWindowWithWindowNumber: 0) == zero.windowNumber }
+                if isAway, isOurs() { await post(.mouseMoved) }
+                if isAway, isOurs() {
+                    await post(.leftMouseDown)
+                    await post(.leftMouseUp)
+                    let isClosed = await UICheck.until { !zero.isVisible }
+                    try? await Task.sleep(for: .seconds(1))
+                    check("its close button leaves the user in the other app", isClosed && isBack(), "\(isClosed) \(String(describing: NSWorkspace.shared.frontmostApplication))")
+                } else {
+                    print("NOTE its close button: not clicked, behind \(isBehind())")
+                    zero.close()
+                }
+            }
+
+            // Three links. The front one of the others comes next, and the other app at the end.
+            for name in ["first", "one", "two"] {
+                app.application(NSApp, open: [URL(string: "\(request.origin)/\(name)")!])
+                _ = await UICheck.until { LittleWindowController.latest?.currentPage.title == "Page \(name)" }
+            }
+            let two = LittleWindowController.latest, order = LittleWindowController.onScreen.map(\.currentPage.title)
+            check("each opens in front of the ones before", order == ["Page two", "Page one", "Page first"], order)
+            two?.window?.performClose(nil)
+            let isNext = await UICheck.until { LittleWindowController.key != nil && LittleWindowController.key !== two }
+            let one = LittleWindowController.key
+            check("the one in front of the others comes next", isNext && one?.currentPage.title == "Page one" && Spaces.active == there, one?.currentPage.title)
+            one?.window?.performClose(nil)
+            _ = await UICheck.until { LittleWindowController.key != nil && LittleWindowController.key !== one }
+            LittleWindowController.key?.window?.performClose(nil)
+            check("and after the last, the app", await UICheck.until { LittleWindowController.latest == nil } && isBack(), NSWorkspace.shared.frontmostApplication)
+
+            // The user goes on in a window of Voussoir's before closing it.
+            app.application(NSApp, open: [URL(string: "\(request.origin)/three")!])
+            _ = await UICheck.until { LittleWindowController.latest?.currentPage.title == "Page three" }
+            let hadCaller = LittleWindowController.latest?.caller?.processIdentifier == neighbor.processIdentifier
+            NSApp.activate(ignoringOtherApps: true)
+            _ = await UICheck.until { NSApp.isActive }
+            try? await Task.sleep(for: .seconds(1))
+            first.window!.makeKeyAndOrderFront(nil)
+            _ = await UICheck.until(seconds: 10) { app.frontModel === first.model && first.window!.isKeyWindow }
+            check("one that was left for another window stays there", hadCaller && LittleWindowController.latest?.caller == nil, LittleWindowController.latest?.caller)
+            LittleWindowController.latest?.window?.close()
             neighbor.terminate()
             neighbor.waitUntilExit()
             try? await Task.sleep(for: .seconds(2))

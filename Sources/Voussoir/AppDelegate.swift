@@ -26,8 +26,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Nil once a normal window or a little one was in front after it.
     private weak var lastPrivate: MainWindowController?
 
+    private var isComingForward = false
+    func applicationWillBecomeActive(_ notification: Notification) { isComingForward = true }
+    func applicationDidBecomeActive(_ notification: Notification) { isComingForward = false }
+
     @objc private func windowBecameMain(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
+        // While the app is only coming forward, macOS picks one for a moment.
+        if NSApp.isActive, !isComingForward, !(window.delegate is LittleWindowController) { LittleWindowController.forgetCallers() }
         if let controller = privateWindows.first(where: { $0.window === window }) { return lastPrivate = controller }
         if let controller = windows.first(where: { $0.window === window }) { session?.use(controller.model) }
         else if !(window.delegate is LittleWindowController) { return }
@@ -160,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        waiting.forEach(openExternal)
+        waiting.forEach { openExternal($0, hasWaited: true) }
         waiting = []
 
         switch loaded {
@@ -295,9 +301,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func openExternal(_ url: String) {
+    /// `hasWaited`: the link has started the app.
+    private func openExternal(_ url: String, hasWaited: Bool = false) {
         guard let model else { return waiting.append(url) }
-        if model.route(url) { showMainWindow() } else { LittleWindowController.show(url, model: model) }
+        if model.route(url) { showMainWindow() } else { LittleWindowController.show(url, model: model, hasWaited: hasWaited) }
     }
 
     private func report(_ title: String, _ detail: String) {
