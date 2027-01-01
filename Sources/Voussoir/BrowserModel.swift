@@ -19,6 +19,9 @@ final class BrowserModel {
     /// As in Arc, a hidden sidebar stays out over a window with no tab, to choose one from.
     var holdsSidebar: Bool { !isSidebarVisible && selectedTab == nil }
     var isFinding = false { didSet { if isFinding { commandBar = nil } } }
+    private(set) var switcher: TabSwitcher?
+    /// Whether Control is down. The checks set their own.
+    @ObservationIgnored var holdsControl: () -> Bool = { NSEvent.modifierFlags.contains(.control) }
     /// The row whose name is being edited.
     var renaming: UUID?
     /// Where the window is on the desktop, and whether the user has it full screen.
@@ -84,7 +87,13 @@ final class BrowserModel {
     /// Every change goes through here, so pages, other windows and the saved file always follow the workspace.
     @discardableResult
     private func edit<Result>(_ change: (inout Workspace) -> Result) -> Result {
-        let result = apply(change)
+        let left = workspace.activeSpace.selectedTabID, leaving = visibleTabs
+        let result = apply { workspace in
+            defer { workspace.noteUse(after: left) }
+            return change(&workspace)
+        }
+        // The views follow later, so they can still be seen.
+        if workspace.activeSpace.selectedTabID != left { leaving.forEach { session.takePicture(of: $0.id) } }
         session.changed(by: self)
         return result
     }
@@ -95,6 +104,12 @@ final class BrowserModel {
         // The address in the command bar is the one of the tab that was selected.
         if commandBar == .editAddress, workspace.activeSpace.selectedTabID != edited { commandBar = nil }
         return result
+    }
+
+    /// Another window showed these tabs until now, and had `selected` in front.
+    func noteUse(of tabs: [Tab], selected: Tab.ID?) {
+        let now = Date.now
+        edit { workspace in tabs.forEach { tab in workspace.updateTab(tab.id) { $0.lastActiveAt = tab.id == selected ? now + 0.001 : now } } }
     }
 
     /// Another window changed the tabs.
@@ -137,7 +152,11 @@ final class BrowserModel {
     }
 
     /// Opens a tab without going to it.
-    func openBehind(_ url: String, in space: Space.ID) -> Tab.ID { edit { $0.open(url, in: space, select: false) } }
+    func openBehind(_ url: String, in space: Space.ID) -> Tab.ID {
+        let id = edit { $0.open(url, in: space, select: false) }
+        session.putAway.insert(id)
+        return id
+    }
 
     /// Takes clicking and typing away from agents, at once.
     func stopAgents() {
@@ -171,6 +190,7 @@ final class BrowserModel {
     func close(_ id: Tab.ID) {
         session.agentMarks[id] = nil
         edit { $0.close(id) }
+        if workspace.tab(id) != nil, !session.visibleTabIDs.contains(id) { session.putAway.insert(id) }
         session.unload(id)
         // A favorite or pinned tab can still be on screen, as a pane of a split or in another window.
         session.reconcile()
@@ -194,6 +214,28 @@ final class BrowserModel {
 
     func reopenLast() { if let last = workspace.archive.first { restore(last.id) } }
     func restore(_ id: Tab.ID) { edit { _ = $0.restore(id) } }
+
+    /// The next of the tabs used last, or the one before it.
+    func switchTab(by offset: Int) {
+        if let switcher { return switcher.step(by: offset) }
+        let rows = workspace.recentRows(without: session.putAway)
+        guard rows.count > (selectedTab == nil ? 0 : 1) else { return }
+        commandBar = nil
+        visibleTabs.forEach { session.takePicture(of: $0.id) }
+        switcher = TabSwitcher(rows: rows, selection: offset < 0 ? rows.count - 1 : selectedTab == nil ? 0 : 1) { [weak self] row in self?.endSwitching(to: row) }
+        // Chosen in the menu, or Control was up again already.
+        if !holdsControl() { switcher?.pick() }
+    }
+
+    func stopSwitching() { endSwitching(to: nil) }
+
+    private func endSwitching(to row: RecentRow?) {
+        switcher?.end()
+        switcher = nil
+        guard let row, !row.tabs.contains(where: { $0.id == workspace.activeSpace.selectedTabID }) else { return }
+        // It can have been closed meanwhile, which a pinned one outlives.
+        if workspace.tab(row.target) != nil, !row.tabs.allSatisfy({ session.putAway.contains($0.id) }) { select(row.target) }
+    }
 
     func step(by offset: Int) {
         let tabs = workspace.activeTabs
@@ -351,21 +393,25 @@ extension BrowserModel: PageDelegate {
     func page(_ page: Page, opensTab url: String, inBackground: Bool) {
         let opener = id(of: page) ?? session.opener(of: page)
         guard let space = workspace.space(using: page.profileID) else { return }
-        let behind = inBackground || staysBehind(opener)
-        edit {
+        let isAgents = staysBehind(opener)
+        let id = edit {
             let id = $0.open(url, in: space.id, after: opener, select: false)
-            if !behind { $0.select(id) }
+            if !inBackground, !isAgents { $0.select(id) }
+            return id
         }
+        if isAgents { session.putAway.insert(id) }
     }
 
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page? {
         guard let opener = id(of: page) ?? session.opener(of: page), let space = workspace.space(using: page.profileID) else { return nil }
-        let host = popupPage(openedBy: page), behind = inBackground || staysBehind(opener)
-        edit {
+        let host = popupPage(openedBy: page), isAgents = staysBehind(opener)
+        let id = edit {
             let id = $0.open(url, in: space.id, after: opener, select: false)
             session.keep(host, for: id)
-            if !behind { $0.select(id) }
+            if !inBackground, !isAgents { $0.select(id) }
+            return id
         }
+        if isAgents { session.putAway.insert(id) }
         return host
     }
 

@@ -107,9 +107,10 @@ enum PeekCheck {
             await click(of: "<form method=post action=\(origin)/send target=_blank><input name=a value=b></form><a href=\(other)/next style='top: 60%'>link</a>", in: pinned)
             let same = await focused(), height = (try? await model.currentPage?.evaluate("innerHeight") as? Double) ?? 0
             await mouse("mouseMoved", 200, height * 0.8)
-            _ = await UICheck.until { (model.currentPage as? ChromiumPage)?.hoveredLink.isEmpty == false }
+            let isOnLink = await UICheck.until { (model.currentPage as? ChromiumPage)?.hoveredLink == "\(other)/next" }
             await press("Enter", 13, "\r")
-            check("also with the pointer moved onto a link since", await UICheck.until { model.selectedTab?.title == "Page posted 3 bytes" } && model.glance == nil, "\(same), \(state())")
+            check("also with the pointer moved onto a link since", isOnLink, same)
+            check("which it does not follow", await UICheck.until { model.selectedTab?.title == "Page posted 3 bytes" } && model.glance == nil, "\(same), \(state())")
             model.closeSelected()
             await click(of: "<a href=\(other)/next style='top: 60%'>link</a>", in: pinned)
             let link = await focused()

@@ -52,9 +52,8 @@ private struct Fixture {
 
 @Test func selectFollowsTheTabToItsSpace() {
     var x = Fixture()
-    x.workspace.select(x.f.id, now: start + hour)
+    x.workspace.select(x.f.id)
     #expect(x.workspace.activeSpace.name == "Home")
-    #expect(x.workspace.tab(x.f.id)?.lastActiveAt == start + hour)
     // A favorite opens in the space that is already showing.
     x.workspace.select(x.g.id)
     #expect(x.workspace.activeSpace.name == "Home")
@@ -195,8 +194,13 @@ private struct Fixture {
 
 @Test func leavingATabCountsAsUsingIt() {
     var x = Fixture()
-    x.workspace.select(x.e.id, now: start + 20 * hour)
-    #expect(x.workspace.tab(x.d.id)?.lastActiveAt == start + 20 * hour)
+    x.workspace.select(x.f.id)
+    x.workspace.noteUse(after: x.d.id, now: start + 20 * hour)
+    let left = x.workspace.tab(x.d.id)!.lastActiveAt, new = x.workspace.tab(x.f.id)!.lastActiveAt
+    #expect(left == start + 20 * hour && new > left)
+    let before = x.workspace
+    x.workspace.noteUse(after: x.f.id)
+    #expect(x.workspace == before)
 }
 
 @Test func mergeLeavesMovedAndArchivedTabsAlone() {

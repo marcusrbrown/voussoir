@@ -112,14 +112,17 @@ enum WindowCheck {
             two.page(two.currentPage!, opensWindow: "\(request.origin)/linked", .new)
             check("a page's menu opens a link in a new window", await UICheck.until { app.windows.count == 3 && app.windows[2].model.selectedTab?.title == "Page linked" }, app.windows.count)
             weak let closing = app.windows[2].model
+            let seen = app.windows[2].model.selectedTab!.id
+            one.updateTab(seen) { $0.lastActiveAt = .distantPast }
             app.windows[2].window!.close()
             check("closing a window forgets it", await UICheck.until { app.windows.count == 2 && closing == nil }, closing)
+            check("and its tab was in use until then", one.workspace.tab(seen)!.lastActiveAt > .now - 30, one.workspace.tab(seen)?.lastActiveAt)
             check("but not its tabs", one.workspace.activeTabs.contains { $0.title == "Page linked" } && one.pages.values.contains { $0.title == "Page linked" }, nil)
 
             // Selected in the first window, in a space it does not show now, and not looked at for a year.
             one.select(mine)
-            one.updateTab(mine) { $0.lastActiveAt = .distantPast }
             one.show(one.workspace.spaces[1].id)
+            one.updateTab(mine) { $0.lastActiveAt = .distantPast }
             two.show(two.workspace.spaces[1].id)
             use(second)
             two.archiveIdleTabs()
@@ -182,6 +185,7 @@ enum WindowCheck {
             if ProcessInfo.processInfo.environment["CI"] != nil {
                 await scroll(over: first, origin: request.origin, check)
                 await rest(over: first, check)
+                await switchTabs(in: first, origin: request.origin, check)
             }
 
             app.openNewWindow()
@@ -270,6 +274,41 @@ enum WindowCheck {
             NSApp.terminate(nil)
         }
         UICheck.limit()
+    }
+
+    /// Presses the real Control-Tab, with a page that has the keyboard.
+    private static func switchTabs(in controller: MainWindowController, origin: String, _ check: (String, Bool, Any?) -> Void) async {
+        let model = controller.model, window = controller.window!, start = model.selectedTab?.id
+        for name in ["near", "now"] {
+            model.open("\(origin)/\(name)")
+            _ = await UICheck.until { model.selectedTab?.title == "Page \(name)" && model.currentPage?.isLoading == false }
+        }
+        let opened = model.workspace.recentRows(limit: 2).map(\.target)
+        @MainActor func pageHasKeys() -> Bool { (window.firstResponder as? NSView).map { $0.isDescendant(of: model.currentPage!.view) } == true }
+        @MainActor func state() -> String { "on \(model.selectedTab?.title ?? "none"), \(model.switcher.map { "chosen \($0.selection)" } ?? "nothing shown"), keys at \(String(describing: window.firstResponder)), front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "none")" }
+        @MainActor func press(_ lines: String...) -> Process {
+            let script = Process()
+            script.executableURL = URL(filePath: "/usr/bin/osascript")
+            script.arguments = ["-e", (["tell application \"System Events\""] + lines + ["end tell"]).joined(separator: "\n")]
+            try? script.run()
+            return script
+        }
+        model.focusPage()
+        _ = await UICheck.until { pageHasKeys() }
+        _ = press("key code 48 using control down")
+        check("a real ⌃⇥ goes to the tab before", await UICheck.until { model.selectedTab?.title == "Page near" && model.switcher == nil }, state())
+        check("whose page has the keyboard", await UICheck.until { pageHasKeys() }, state())
+        let last = model.workspace.recentRows(without: model.session.putAway).last!
+        _ = press("key code 48 using {control down, shift down}")
+        check("a real ⌃⇧⇥ goes to the other end", await UICheck.until { model.selectedTab?.id == last.target && model.switcher == nil }, state())
+        model.select(opened[0])
+        _ = await UICheck.until { pageHasKeys() }
+        let third = model.workspace.recentRows(without: model.session.putAway)[2]
+        let script = press("key down control", "key code 48", "delay 2", "key code 48", "delay 1", "key up control")
+        check("held, it shows the tabs", await UICheck.until { model.switcher?.isShown == true }, state())
+        check("and opens the chosen one once let go", await UICheck.until { !script.isRunning && model.switcher == nil && model.selectedTab?.id == third.target }, state())
+        opened.forEach(model.close)
+        if let start { model.select(start) }
     }
 
     /// Results that come up under a pointer at rest must not be chosen by it.
