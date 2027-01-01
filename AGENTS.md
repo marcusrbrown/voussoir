@@ -29,7 +29,7 @@ Sources/
                   AgentCommand.swift is `Voussoir --mcp`, AgentServer.swift answers it, AgentHands.swift works on the page, Updater.swift builds and installs updates with resources/update.sh, UICheck.swift and EngineCheck.swift are debug-only checks
   CraEngine/      Vendored engine header
 Tests/            Unit tests for VoussoirCore
-scripts/          Build, test, engine pin; draw-icon.swift draws the icon and docs/images
+scripts/          Build, test, engine pin; name-engine.py puts our name on the engine's pages, draw-icon.swift draws the icon and docs/images
 ThirdParty/       Licenses
 docs/decisions/   ADRs
 ```

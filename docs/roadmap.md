@@ -2,12 +2,10 @@
 
 Voussoir is ready for daily use when everything up to "Release" is done.
 
-## Our own engine build
+## Touch ID passkeys
 
-The published engine carries Cra's team ID, bundle ID and Keychain item name ([0001](decisions/0001-engine.md)).
-
-- Build it from Cra's sources with Voussoir's branding, in CI or on a rented Mac.
-- Touch ID passkeys: needs that build, an Apple Developer team and Apple's browser passkey entitlement.
+- Sign with a provisioning profile that grants the app's own Keychain groups, which needs the paid Apple account ([0001](decisions/0001-engine.md)).
+- Ask Apple for the browser passkey entitlement, for passkeys in iCloud Keychain.
 
 ## Daily comfort
 

@@ -31,18 +31,20 @@ mkdir -p "$APP/Contents/Resources/licenses"
 cp LICENSE "$APP/Contents/Resources/licenses/Voussoir.txt"
 cp ThirdParty/cra/LICENSE "$APP/Contents/Resources/licenses/Cra.txt"
 
-# The signed engine copy is reused until the pin or the identity changes.
+# The signed engine copy is reused until the pin, our name on it, or the identity changes.
 STAMP="build/engine-stamp"
-if [ ! -d "$APP/Contents/Frameworks/$FRAMEWORK" ] || [ "$(cat vendor/engine/.stamp) $IDENTITY" != "$(cat "$STAMP" 2>/dev/null)" ]; then
+ENGINE="$(cat vendor/engine/.stamp) $(cat scripts/name-engine.py resources/Voussoir.icns | shasum | cut -c1-12) $IDENTITY"
+if [ ! -d "$APP/Contents/Frameworks/$FRAMEWORK" ] || [ "$ENGINE" != "$(cat "$STAMP" 2>/dev/null)" ]; then
   FW="$APP/Contents/Frameworks/$FRAMEWORK"
   rm -rf "$FW"
   cp -cRp "vendor/engine/$FRAMEWORK" "$FW" 2>/dev/null || ditto "vendor/engine/$FRAMEWORK" "$FW"
+  scripts/name-engine.py "$FW" resources/Voussoir.icns
   # Inside out: libraries, then helpers, then the framework.
   find "$FW/Libraries/" -name '*.dylib' -print0 | while IFS= read -r -d '' library; do sign "$library"; done
   for helper in "$FW"/Versions/Current/Helpers/*; do sign "$helper"; done
   sign "$FW"
   rm -f "$APP/Contents/Resources/engine-stamp"
-  echo "$(cat vendor/engine/.stamp) $IDENTITY" > "$STAMP"
+  echo "$ENGINE" > "$STAMP"
 fi
 sign "$APP"
 echo "Built $APP, signed $([ "$IDENTITY" = - ] && echo "ad hoc" || echo "with a certificate")"
