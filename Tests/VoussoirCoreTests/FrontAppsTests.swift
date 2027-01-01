@@ -18,6 +18,13 @@ import Testing
         #expect(apps.before == "Mail")
     }
 
+    @Test func aLinkCanStartTheApp() {
+        var apps = FrontApps(front: "Mail")
+        #expect(apps.starter == "Mail")
+        apps.cameForward(nil, now: start)
+        #expect(apps.starter == "Mail" && apps.caller(now: start + 30) == nil)
+    }
+
     @Test func theWindowIsLargeButFitsTheScreen() {
         let screen = CGRect(x: 0, y: 44, width: 1800, height: 1125)
         #expect(LittleWindowSize.frame(saved: nil, on: screen) == CGRect(x: 200, y: 157, width: 1400, height: 900))

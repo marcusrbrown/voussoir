@@ -24,11 +24,11 @@ private final class LittleWindow: NSPanel {
 }
 
 /// A small window for a link another app opened. ⌘O keeps the page as a tab; closing the window forgets it, and goes back to
-/// that app.
+/// that app, or to the one the user last came from.
 final class LittleWindowController: NSWindowController, NSWindowDelegate {
     private static var open: Set<LittleWindowController> = []
     private static var apps = FrontApps<NSRunningApplication>(front: nil)
-    private static let sizeKey = "littleWindowSize"
+    static let sizeKey = "littleWindowSize"
 
     /// Notes which apps come forward. Call once, at the start.
     static func followApps() {
@@ -40,7 +40,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
                 // Not what asks for a password, or the login window.
                 guard app == .current || app?.activationPolicy == .regular else { return }
                 apps.cameForward(app == .current ? nil : app)
-                // The user came from another app than the one with the link.
+                // The user has come from another app since, so that is where they go back to.
                 if app == .current { for little in open where little.caller != nil { little.caller = apps.before } }
             }
         }
@@ -98,7 +98,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate {
         if let frame { window.setFrame(frame, display: false) }
         if takesKeys {
             // One that a page opened goes back to the page.
-            if frame == nil, opener == nil { caller = hasWaited ? Self.apps.before : Self.apps.caller() }
+            if frame == nil, opener == nil { caller = hasWaited ? Self.apps.starter : Self.apps.caller() }
             // Otherwise it comes behind the other little ones while another app is in front.
             window.orderFrontRegardless()
             window.makeKey()

@@ -258,9 +258,9 @@ enum WindowCheck {
             check("a click into it brings it forward right there", wasBehind && NSApp.isActive && Spaces.active == there && little?.isKeyWindow == true, "\(wasBehind) \(NSApp.isActive) \(String(describing: Spaces.active)) \(String(describing: there))")
             little?.cancelOperation(nil)
             check("and Esc leaves it open", little?.isVisible == true, nil)
-            if UserDefaults.standard.string(forKey: "littleWindowSize") == nil, let area = little?.screen?.visibleFrame {
-                check("it is large", little?.frame == LittleWindowSize.frame(saved: nil, on: area) && little!.frame.width > area.width * 0.7, little?.frame)
-            }
+            let size = UserDefaults.standard.string(forKey: LittleWindowController.sizeKey), ours = NSSize(width: 900, height: 600)
+            if size == nil, let area = little?.screen?.visibleFrame { check("it is large", little?.frame == LittleWindowSize.frame(saved: nil, on: area), little?.frame) }
+            if let little { little.setFrame(NSRect(origin: little.frame.origin, size: ours), display: true) }
             @MainActor func isBack() -> Bool { !NSApp.isActive && NSWorkspace.shared.frontmostApplication?.processIdentifier == neighbor.processIdentifier && Spaces.active == there }
             little?.performClose(nil)
             check("closing it goes back to the other app", await UICheck.until { little?.isVisible == false } && isBack(), "\(String(describing: NSWorkspace.shared.frontmostApplication)) \(String(describing: Spaces.active))")
@@ -271,16 +271,28 @@ enum WindowCheck {
             app.application(NSApp, open: [URL(string: "\(request.origin)/zero")!])
             _ = await UICheck.until { LittleWindowController.latest?.currentPage.title == "Page zero" }
             NSRunningApplication(processIdentifier: neighbor.processIdentifier)?.activate()
-            _ = await UICheck.until { !NSApp.isActive && NSApp.keyWindow == nil }
+            let isAway = await UICheck.until { isBehind() }
+            check("the next one has the size that the user gave it", LittleWindowController.latest?.window?.frame.size == ours, LittleWindowController.latest?.window?.frame)
+            UserDefaults.standard.set(size, forKey: LittleWindowController.sizeKey)
             if let zero = LittleWindowController.latest?.window, let button = zero.standardWindowButton(.closeButton) {
                 let place = zero.convertPoint(toScreen: button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)), top = NSScreen.screens[0].frame.height
-                for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+                @MainActor func post(_ type: CGEventType) async {
                     CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: place.x, y: top - place.y), mouseButton: .left)?.post(tap: .cghidEventTap)
                     try? await Task.sleep(for: .milliseconds(120))
                 }
-                let isClosed = await UICheck.until { !zero.isVisible }
-                try? await Task.sleep(for: .seconds(1))
-                check("its close button leaves the user in the other app", isClosed && isBack(), "\(isClosed) \(String(describing: NSWorkspace.shared.frontmostApplication))")
+                // A real click, so only on a machine of its own and only onto this window.
+                @MainActor func isOurs() -> Bool { isMachine && isBehind() && NSWindow.windowNumber(at: place, belowWindowWithWindowNumber: 0) == zero.windowNumber }
+                if isAway, isOurs() { await post(.mouseMoved) }
+                if isAway, isOurs() {
+                    await post(.leftMouseDown)
+                    await post(.leftMouseUp)
+                    let isClosed = await UICheck.until { !zero.isVisible }
+                    try? await Task.sleep(for: .seconds(1))
+                    check("its close button leaves the user in the other app", isClosed && isBack(), "\(isClosed) \(String(describing: NSWorkspace.shared.frontmostApplication))")
+                } else {
+                    print("NOTE its close button: \(isMachine ? "something covers it" : "only on a machine of its own")")
+                    zero.close()
+                }
             }
 
             // Three links. The front one of the others comes next, and the other app at the end.

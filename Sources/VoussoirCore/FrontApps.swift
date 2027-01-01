@@ -19,6 +19,9 @@ public struct FrontApps<App: Equatable> {
         if let app { (other, since) = (app, nil) } else { (before, since) = (other, now) }
     }
 
+    /// The app that a link which has started us is from. That can take a while, and our coming forward is not always noted by then.
+    public var starter: App? { since == nil ? other : before }
+
     /// The app that a link coming now is from. Nil when we have been in front for longer.
     public func caller(now: Date = .now) -> App? {
         guard let since else { return other }
