@@ -45,22 +45,25 @@ enum WebKitLoginCheck {
 
             _ = await open("\(other)/sign-in?as=mine", in: work)
             check("a login in WebKit stays", await open("\(other)/cookies", in: work) == "WebKit: Page cookies login=mine; session=kept", model.currentPage?.title)
-            await model.copyLogin(asks: false)
-            check("until the user asks for the other one", await UICheck.until { model.currentPage?.title == "Page cookies login=kept; session=kept" }, model.currentPage?.title)
+            var asked: [String] = []
+            await model.copyLogin { asked.append($0); return false }
+            check("the command asks before it replaces one", await open("\(other)/cookies", in: work) == "WebKit: Page cookies login=mine; session=kept" && asked == ["localhost"], "\(asked) \(model.currentPage?.title ?? "")")
+            await model.copyLogin { _ in true }
+            check("and does when the user agrees", await UICheck.until { model.currentPage?.title == "Page cookies login=kept; session=kept" }, model.currentPage?.title)
 
             // Where the page goes to sign the user in.
             let player = model.currentPage
             _ = try? await player?.evaluate("void (location.href = '\(origin)/cookies')")
             _ = await UICheck.until { player?.title == "Page cookies none" }
             check("the command is not for a site that Chromium draws", player is WebKitPage && !model.session.canCopyLogin(for: player!.url), player?.url)
-            await model.copyLogin(asks: false)
-            check("which gets nothing", await domains(work.profileID) == ["localhost"] && player?.title == "Page cookies none", player?.title)
+            let none = await model.session.copyLogin(for: "\(origin)/cookies", profileID: work.profileID, replaces: true)
+            check("which gets nothing", await domains(work.profileID) == ["localhost"] && none == .nothing, none)
 
             // A login that is in WebKit before the first visit.
             let early = HTTPCookie(properties: [.name: "login", .value: "early", .domain: "localhost", .path: "/"])!
             await model.session.webKitStore(home.profileID).httpCookieStore.setCookie(early)
             check("a login that was there first stays", await open("\(other)/cookies", in: home) == "WebKit: Page cookies login=early", model.currentPage?.title)
-            check("also when it comes while the other one is read", await !model.session.copyLogin(for: "\(other)/cookies", profileID: home.profileID, replaces: false), nil)
+            check("and is never replaced without asking", await model.session.copyLogin(for: "\(other)/cookies", profileID: home.profileID, replaces: false) == .otherLogin, nil)
 
             // The choice of engine is for all profiles.
             _ = await open("\(origin)/start", in: work)
