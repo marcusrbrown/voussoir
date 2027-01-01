@@ -22,6 +22,8 @@ let mayUseKeychain = Engine.isSignedByTeam
 #endif
 
 let app = VoussoirApplication.shared
+// Before the app comes forward, as a link can start it.
+LittleWindowController.followApps()
 let logins = LoginStorage(paths: paths)
 do {
     try logins.prepare(mayUseKeychain: mayUseKeychain)
