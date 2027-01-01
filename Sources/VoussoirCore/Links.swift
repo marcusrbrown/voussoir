@@ -10,6 +10,16 @@ public enum Links {
         return leave(page, for: link) && leave(page, for: url) && leave(home, for: url)
     }
 
+    /// Whether a page may ask to open such a link in another app. Some would give that app a script or a file of the page's choice,
+    /// as `applescript:` does with Script Editor.
+    public static func canOpenApp(scheme: String) -> Bool { !refused.contains(scheme.lowercased()) }
+
+    /// Chromium's `kDeniedSchemes`, in external_protocol_handler.cc.
+    private static let refused: Set = [
+        "afp", "applescript", "data", "disk", "disks", "file", "hcp", "ie.http", "javascript", "mk", "ms-help", "nntp", "res", "shell", "vbscript",
+        "view-source", "vnd.ms.radio",
+    ]
+
     /// Whether an address is on another site than the page.
     static func leave(_ page: String, for url: String) -> Bool {
         guard let from = host(page), let to = host(url) else { return false }

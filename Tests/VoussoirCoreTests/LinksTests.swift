@@ -40,4 +40,10 @@ import Testing
     @Test func newTabsPeekOnTheSameSiteToo() {
         #expect(peeks("https://app.example.com/b", opensTab: true) && !peeks("blob:https://app.example.com/1", opensTab: true) && !peeks("about:blank", opensTab: true))
     }
+
+    @Test(arguments: ["spotify", "mailto", "zoommtg"])
+    func pagesCanAskForAnApp(scheme: String) { #expect(Links.canOpenApp(scheme: scheme)) }
+
+    @Test(arguments: ["applescript", "AppleScript", "file", "afp", "disk", "disks", "javascript", "view-source"])
+    func pagesCanNotAskForWhatChromeRefuses(scheme: String) { #expect(!Links.canOpenApp(scheme: scheme)) }
 }

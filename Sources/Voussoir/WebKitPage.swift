@@ -213,8 +213,8 @@ extension WebKitPage: WKNavigationDelegate {
         guard let url = action.request.url, let scheme = url.scheme?.lowercased() else { return .allow }
         if action.shouldPerformDownload { return .download }
         guard ["http", "https", "about", "blob", "data"].contains(scheme) else {
-            // Another app's link, as in Spotify's "Open in Desktop app". Never local files, and never without the user.
-            if action.isByUser, scheme != "file", webView.window?.attachedSheet == nil { Task { await openInApp(url) } }
+            // Another app's link, as in Spotify's "Open in Desktop app". Never one that Chromium refuses, and never without the user.
+            if action.isByUser, Links.canOpenApp(scheme: scheme), webView.window?.attachedSheet == nil { Task { await openInApp(url) } }
             return .cancel
         }
         if action.opensAsTab, action.isShiftClick {
