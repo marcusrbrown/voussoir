@@ -3,8 +3,8 @@ import Observation
 import VoussoirCore
 import WebKit
 
-/// A page drawn by WebKit, for sites whose protected video or music Chromium can't play. It has its own logins, and Chrome
-/// extensions don't reach it.
+/// A page drawn by WebKit, for sites whose protected video or music Chromium can't play. It has its own logins, which start as a
+/// copy of Chromium's, and Chrome extensions don't reach it.
 @Observable
 final class WebKitPage: NSObject, Page {
     private(set) var title = ""
@@ -29,11 +29,15 @@ final class WebKitPage: NSObject, Page {
     /// The address behind the error page on screen.
     @ObservationIgnored private var failedURL: String?
 
+    /// Runs before the page goes to an address.
+    @ObservationIgnored private let prepare: (String) async -> Void
+
     /// `store` holds the profile's cookies and site data. A nil `url` makes a host for a popup.
-    init(url: String?, profileID: String, store: WKWebsiteDataStore, delegate: PageDelegate? = nil) {
+    init(url: String?, profileID: String, store: WKWebsiteDataStore, delegate: PageDelegate? = nil, prepare: @escaping (String) async -> Void) {
         self.url = url ?? ""
         self.profileID = profileID
         self.delegate = delegate
+        self.prepare = prepare
         super.init()
         guard let url else { return }
         let configuration = WKWebViewConfiguration()
@@ -231,6 +235,7 @@ extension WebKitPage: WKNavigationDelegate {
             Task { delegate?.page(self, opensWindow: url.absoluteString, .glance) }
             return .cancel
         }
+        if action.targetFrame?.isMainFrame == true { await prepare(url.absoluteString) }
         return .allow
     }
 

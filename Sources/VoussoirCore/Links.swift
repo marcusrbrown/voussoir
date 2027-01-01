@@ -26,6 +26,9 @@ public enum Links {
         return site(from) != site(to)
     }
 
+    /// The site that an address is on.
+    public static func siteName(of url: String) -> String? { host(url).map(site) }
+
     /// What someone registers, such as example.com, so that signing in at accounts.example.com stays on the site. The full
     /// list of suffixes is long and changes. This knows the common shapes, and otherwise takes two names for one site.
     static func site(_ host: String) -> String {
@@ -41,7 +44,7 @@ public enum Links {
         "blogspot.com", "fly.dev", "github.io", "gitlab.io", "herokuapp.com", "netlify.app", "onrender.com", "pages.dev", "vercel.app", "web.app", "workers.dev",
     ]
 
-    private static func host(_ url: String) -> String? {
+    public static func host(_ url: String) -> String? {
         guard let url = URL(string: url), ["http", "https"].contains(url.scheme?.lowercased()), let host = url.host()?.lowercased(), !host.isEmpty else { return nil }
         return host
     }

@@ -336,6 +336,24 @@ final class BrowserModel {
         if !self.page(page, fits: page.url) { replacePage(of: id, with: page.url) }
     }
 
+    /// Signs the current page, which WebKit draws, in as the profile is in its other tabs. Asks before it replaces a login.
+    func copyLogin(asks: Bool = true) async {
+        guard let page = currentPage as? WebKitPage, let site = Links.siteName(of: page.url) else { return }
+        let alert = NSAlert()
+        if asks, await session.hasWebKitLogin(for: page.url, profileID: page.profileID) {
+            alert.messageText = "Replace your login at \(site)?"
+            alert.informativeText = "This tab gets the one from this profile's other tabs. If you are not signed in there, you will be signed out here."
+            alert.addButton(withTitle: "Replace")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        if await session.copyLogin(for: page.url, profileID: page.profileID) { return page.reload() }
+        let none = NSAlert()
+        none.messageText = "There is no login to copy"
+        none.informativeText = "This profile has none for \(site) outside Safari's engine. You can sign in on the page itself."
+        none.runModal()
+    }
+
     // MARK: Links from outside
 
     /// Opens a link another app sent. False when it belongs in a little window.

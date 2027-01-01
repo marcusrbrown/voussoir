@@ -36,6 +36,16 @@ To choose from the five tabs used last, in all spaces, hold Control and press Ta
 
 A split view counts as one. A tab that you have just opened behind the others comes first. Pinned tabs and favorites that you have closed are left out.
 
+## Streaming services
+
+Netflix, Spotify, Disney+ and others play only in tabs that use Safari's engine. Voussoir picks it for them by itself. To use it for another site, choose **View > Use Safari's Engine for This Site**.
+
+The first time you go to such a site, Voussoir copies your login from the same profile's other tabs. If the site still asks you to sign in, do it there once.
+
+If you had been to the site before, or want that login again, choose **View > Copy Login to Safari's Engine**.
+
+Chrome extensions don't work in these tabs.
+
 ## Keyboard shortcuts
 
 | Keys | What they do |

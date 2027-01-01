@@ -42,9 +42,11 @@ final class Session {
     @ObservationIgnored private let paths: AppPaths
     /// Nil in a private window.
     @ObservationIgnored private let file: WorkspaceFile?
-    @ObservationIgnored private let webKitStore: (Profile.ID) -> WKWebsiteDataStore
+    @ObservationIgnored let webKitStore: (Profile.ID) -> WKWebsiteDataStore
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private var archiver: Timer?
+    /// The sites that WebKit has been to since the app started, by profile.
+    @ObservationIgnored private var firstVisits: [String: Task<Void, Never>] = [:]
 
     init(paths: AppPaths, blocksAds: Bool) {
         self.paths = paths
@@ -135,9 +137,40 @@ final class Session {
     /// The address picks the engine. A popup without one gets its opener's, or the two could not talk.
     func makePage(url: String?, profileID: Profile.ID, openedBy opener: Page? = nil, isBehind: Bool = false, for window: BrowserModel) -> Page {
         if url.map(window.workspace.usesWebKit) ?? (opener is WebKitPage) {
-            return WebKitPage(url: url, profileID: profileID, store: webKitStore(profileID), delegate: window)
+            return WebKitPage(url: url, profileID: profileID, store: webKitStore(profileID), delegate: window) { [weak self] in await self?.prepare(for: $0, profileID: profileID) }
         }
         return ChromiumPage(url: url, profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), isPrivate: isPrivate, isBehind: isBehind, delegate: window)
+    }
+
+    /// A WebKit page is about to go to an address. The first time, it goes there with the profile's login.
+    private func prepare(for url: String, profileID: Profile.ID) async {
+        // Not for a site that only signs the user in to another one.
+        guard !isPrivate, let host = Links.host(url), current.workspace.usesWebKit(url) else { return }
+        let key = "\(profileID) \(host)"
+        // Two pages of a site can open at once.
+        if firstVisits[key] == nil {
+            firstVisits[key] = Task { if await !hasWebKitLogin(for: url, profileID: profileID) { _ = await copyLogin(for: url, profileID: profileID) } }
+        }
+        await firstVisits[key]?.value
+    }
+
+    /// Whether WebKit has cookies of an address's site, which can be a login.
+    func hasWebKitLogin(for url: String, profileID: Profile.ID) async -> Bool {
+        await webKitStore(profileID).httpCookieStore.allCookies().contains { SiteCookies.belong($0.domain, to: url) }
+    }
+
+    /// Copies the login at an address from the profile's Chromium to its WebKit, in memory, in place of the one there. False when
+    /// there is none.
+    func copyLogin(for url: String, profileID: Profile.ID) async -> Bool {
+        let open = pages.values.lazy.compactMap { $0 as? ChromiumPage }.first { $0.profileID == profileID && !$0.hasCrashed }
+        let page = open ?? ChromiumPage(url: "about:blank", profile: profileID == Profile.defaultID ? nil : paths.profile(profileID), isBehind: true)
+        defer { if open == nil { page.close() } }
+        let new = SiteCookies.read(await page.allCookies() ?? [:], for: url), store = webKitStore(profileID).httpCookieStore
+        guard !new.isEmpty else { return false }
+        // Parts of two logins don't go together.
+        for cookie in await store.allCookies() where SiteCookies.belong(cookie.domain, to: url) { await store.deleteCookie(cookie) }
+        for cookie in new { await store.setCookie(cookie) }
+        return true
     }
 
     func keep(_ page: Page, for id: Tab.ID) { pages[id] = page }
