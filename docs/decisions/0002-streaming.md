@@ -21,7 +21,9 @@ A tab's page is drawn by one of two engines, picked by its address: WebKit for t
 
 ## Consequences
 
-- Each profile has separate logins in WebKit, so a service asks to sign in once more.
+- Each profile has separate logins in WebKit. The first time a profile goes to a site there, the site's cookies are copied from its Chromium, so the user is signed in. **View > Copy Login to Safari's Engine** does it again. After that the two are separate: signing out in one does not reach the other.
+- Only cookies go along. A service that keeps its login elsewhere, such as in the page's local storage, asks to sign in once more.
+- WebKit doesn't encrypt its cookies, as in Safari, while Chromium's are protected by the Keychain. So only the cookies of the page's own host are copied, whatever path they are for, and only for sites that open in WebKit, not for the ones that sign the user in to them.
 - Chrome extensions, uBlock Origin included, do not run in WebKit pages.
 - WebKit does not say whether the user or a script started a download, so these tabs ask before each one.
 - WebKit keeps its data in `~/Library/WebKit/dev.mrbro.voussoir`, outside `VOUSSOIR_DATA_DIR`. The identifier of each store comes from the profile and a number in the data folder (`webkit-stores`). A new data folder therefore starts signed out, but deleting one leaves its WebKit data behind.

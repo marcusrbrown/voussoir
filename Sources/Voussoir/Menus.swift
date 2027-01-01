@@ -157,6 +157,9 @@ enum Menus {
                 // Only for tabs: a little window or a glance in front has a page of its own.
                 LittleWindowController.key != nil || model.glance != nil ? nil : model.currentPage.flatMap { $0.url.hasPrefix("http") ? $0 is WebKitPage : nil }
             }) { model.switchEngine() },
+            command("Copy Login to Safari's Engine", isOn: {
+                LittleWindowController.key == nil && model.glance == nil && model.currentPage.map { $0 is WebKitPage && model.session.canCopyLogin(for: $0.url) } == true ? false : nil
+            }) { Task { await model.copyLogin() } },
             command("Developer Tools", "i", [.command, .option]) { page()?.toggleDevTools() },
             system("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])

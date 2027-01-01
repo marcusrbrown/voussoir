@@ -39,6 +39,15 @@ extension Workspace {
         return choices.max { $0.key.count < $1.key.count }?.value ?? StreamingSites.includes(parsed, host: host)
     }
 
+    /// The hosts whose logins go along to WebKit with an address: its own, and the one with or without "www.", which often leads
+    /// to it, when that opens in WebKit too. None when the address does not.
+    public func webKitHosts(of url: String) -> [String] {
+        guard usesWebKit(url), let (_, host) = Self.webAddress(url), var parts = URLComponents(string: url) else { return [] }
+        let other = host.hasPrefix("www.") ? String(host.dropFirst(4)) : "www." + host
+        parts.host = other
+        return parts.string.map(usesWebKit) == true ? [host, other] : [host]
+    }
+
     /// Chooses the engine for an address's whole site.
     public mutating func setUsesWebKit(_ on: Bool, for url: String) {
         guard let (_, host) = Self.webAddress(url) else { return }

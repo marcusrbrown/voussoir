@@ -336,6 +336,35 @@ final class BrowserModel {
         if !self.page(page, fits: page.url) { replacePage(of: id, with: page.url) }
     }
 
+    /// Signs the current page, which WebKit draws, in as the profile is in its other tabs. `agrees` asks the user to give up the
+    /// login that is there.
+    func copyLogin(agrees: @MainActor (String) -> Bool = agreesToReplaceLogin) async {
+        guard let page = currentPage as? WebKitPage, let site = Links.siteName(of: page.url) else { return }
+        let url = page.url
+        // The page can go on to another site meanwhile.
+        func isThere() -> Bool { Links.host(page.url) == Links.host(url) }
+        var result = await session.copyLogin(for: url, profileID: page.profileID, replaces: false)
+        if result == .otherLogin {
+            guard isThere(), agrees(site), isThere() else { return }
+            result = await session.copyLogin(for: url, profileID: page.profileID, replaces: true)
+        }
+        guard isThere() else { return }
+        if result == .copied { return page.reload() }
+        let alert = NSAlert()
+        alert.messageText = "There is no login to copy"
+        alert.informativeText = "This profile has none for \(site) outside Safari's engine. You can sign in on the page itself."
+        alert.runModal()
+    }
+
+    private static func agreesToReplaceLogin(at site: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Replace your login at \(site)?"
+        alert.informativeText = "This tab gets the one from this profile's other tabs. If you are not signed in there, you will be signed out here."
+        alert.addButton(withTitle: "Replace")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     // MARK: Links from outside
 
     /// Opens a link another app sent. False when it belongs in a little window.

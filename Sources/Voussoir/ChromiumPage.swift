@@ -127,6 +127,24 @@ final class ChromiumPage: NSObject, Page {
         return (object["result"] as? [String: Any])?["value"]
     }
 
+    /// Every cookie of the page's profile, as Chromium tells them. Nil when it doesn't within three seconds. For `Session.copyLogin`
+    /// only: these are logins.
+    func allCookies() async -> [String: Any]? {
+        var answer: [String: Any]?, isAsking = false
+        for _ in 0..<60 where answer == nil {
+            // A new page refuses until it is ready.
+            if !isAsking {
+                isAsking = true
+                Task {
+                    answer = try? await devTools("Network.getAllCookies", [:])
+                    isAsking = false
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return answer
+    }
+
     func devTools(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
         let params = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
         let json: String = try await withCheckedThrowingContinuation { continuation in

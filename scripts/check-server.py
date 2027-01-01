@@ -1,4 +1,4 @@
-"""Pages for the checks: every path answers with a small page named after it. /sign-in sets cookies, /cookies shows
+"""Pages for the checks: every path answers with a small page named after it. /sign-in sets cookies, with another login for /sign-in?as=other, /cookies shows
 the ones it got, /file is a download, /slow is one that takes two seconds, as the page /late does, and /slower twenty. /form has things to click and fill in, and lists what it got. Prints its port."""
 import html
 import http.server
@@ -42,7 +42,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if name in ("file", "slow", "slower"):
             self.send_header("Content-Disposition", f"attachment; filename={'check' if name == 'file' else name}.html")
         if name == "sign-in":
-            self.send_header("Set-Cookie", "login=kept; HttpOnly; SameSite=Lax; Max-Age=86400")
+            self.send_header("Set-Cookie", f"login={self.path.partition('?as=')[2] or 'kept'}; HttpOnly; SameSite=Lax; Max-Age=86400")
             self.send_header("Set-Cookie", "session=kept; HttpOnly; SameSite=Lax")
         self.end_headers()
         if name in ("slow", "slower", "late"):

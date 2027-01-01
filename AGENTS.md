@@ -8,7 +8,7 @@
 
 - `VoussoirCore` has no AppKit and no engine.
 - A tab's `Page` is a `ChromiumPage` or a `WebKitPage`, and only `Session` picks which. `ChromiumPage` is the only type that holds an engine browser, `WebKitPage` the only one with a web view. `Engine`, `Extensions`, `PrivateSession` and `AppDelegate` call the engine's runtime; views and `BrowserModel` do not.
-- `LoginStorage` changes Chromium's files only before the engine starts. Never read or print a decrypted value outside it.
+- `LoginStorage` changes Chromium's files only before the engine starts. Never read or print a decrypted value outside it, except in `Session.copyLogin` and the `SiteCookies.read` it uses, which hand a site's cookies to WebKit in memory.
 - Windows share one `Session`: the tabs, the pages and what is saved. A `BrowserModel` is one window, with its own space and selected tabs. Every change to the workspace goes through `BrowserModel.edit`, which keeps the other windows, the pages and the saved file in step.
 - The vendored `CraEngine.h` stays byte-identical to upstream. It changes only through `scripts/update-engine.sh`.
 - No account, no telemetry.

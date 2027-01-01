@@ -11,7 +11,7 @@ The published engine carries Cra's team ID, bundle ID and Keychain item name ([0
 
 ## Daily comfort
 
-- In WebKit tabs: ad blocking, and logins brought over from the same profile
+- Ad blocking in WebKit tabs
 - Memory and speed measured against Chrome on the same pages, then a budget in CI
 
 ## Release
