@@ -268,8 +268,13 @@ enum WindowCheck {
             check("for good", isBack() && LittleWindowController.latest == nil, "\(String(describing: NSApp.keyWindow?.title)) \(String(describing: Spaces.active))")
 
             // The close button, while the user is in the other app.
-            app.application(NSApp, open: [URL(string: "\(request.origin)/zero")!])
-            _ = await UICheck.until { LittleWindowController.latest?.currentPage.title == "Page zero" }
+            // The link comes through macOS, which brings Voussoir forward, so that the other app can come forward again.
+            let link = Process()
+            link.executableURL = URL(filePath: "/usr/bin/open")
+            link.arguments = ["-a", Bundle.main.bundlePath, "\(request.origin)/zero"]
+            try? link.run()
+            _ = await UICheck.until { LittleWindowController.latest?.currentPage.title == "Page zero" && NSWorkspace.shared.frontmostApplication == .current }
+            check("a link that comes through macOS is from the other app", LittleWindowController.latest?.caller?.processIdentifier == neighbor.processIdentifier, LittleWindowController.latest?.caller)
             NSRunningApplication(processIdentifier: neighbor.processIdentifier)?.activate()
             let isAway = await UICheck.until { isBehind() }
             check("the next one has the size that the user gave it", LittleWindowController.latest?.window?.frame.size == ours, LittleWindowController.latest?.window?.frame)
@@ -290,7 +295,7 @@ enum WindowCheck {
                     try? await Task.sleep(for: .seconds(1))
                     check("its close button leaves the user in the other app", isClosed && isBack(), "\(isClosed) \(String(describing: NSWorkspace.shared.frontmostApplication))")
                 } else {
-                    print("NOTE its close button: \(isMachine ? "something covers it" : "only on a machine of its own")")
+                    print("NOTE its close button: not clicked, behind \(isBehind())")
                     zero.close()
                 }
             }
