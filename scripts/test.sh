@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the unit tests. With only the Command Line Tools installed, SwiftPM needs to be told where Swift Testing is.
+# Runs the unit tests, and those of scripts/name-engine.py. With only the Command Line Tools installed, SwiftPM needs to be told where Swift Testing is.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ARGS=()
@@ -11,3 +11,4 @@ if [[ "$DEVELOPER" == */CommandLineTools ]]; then
 fi
 # Its own build folder: other flags would rebuild the app each time.
 swift test --scratch-path .build/tests ${ARGS[@]+"${ARGS[@]}"} "$@"
+python3 Tests/name_engine_tests.py

@@ -23,8 +23,10 @@ LOGOS = {
     "3d0c6178156fc67433e3527d011d184819706299",
     "c86d9d66cd729f2d98f23202afdb07f23c746728",
 }
-# At the start of a word, as some languages add endings to a name. Not "Crash" or "Crayon".
-NAME = re.compile(r"(?<!\w)Cra(?!sh|yon)")
+# How many pictures of it each file has.
+COUNTS = {"chrome_100_percent.pak": 2, "chrome_200_percent.pak": 2, "resources.pak": 5}
+# Some languages add endings to a name, or write it right after a letter of their own or a placeholder. Not "Crash" or "Crayon".
+NAME = re.compile(r"(?<![A-Za-z])Cra(?!sh|yon)")
 
 
 class Pak:
@@ -47,17 +49,22 @@ class Pak:
         self.path.write_bytes(self.header + table + struct.pack("<HI", 0, offset) + self.aliases + b"".join(self.resources.values()))
 
 
+def unpacked(data: bytes) -> bytes:
+    return gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
+
+
 def rename(data: bytes) -> bytes:
-    if data[:2] == b"\x1f\x8b":
-        text = gzip.decompress(data)
-        return data if rename(text) == text else gzip.compress(rename(text), mtime=0)
-    return NAME.sub("Voussoir", data.decode()).encode()
+    old = unpacked(data)
+    new = NAME.sub("Voussoir", old.decode()).encode()
+    if new == old:
+        return data
+    return new if old is data else gzip.compress(new, mtime=0)
 
 
 def main(framework: pathlib.Path, icon: pathlib.Path) -> None:
     resources = framework / "Resources"
     english = Pak(resources / "en.lproj/locale.pak").resources
-    credits = {id for id, text in english.items() if b"Cra Authors" in text}
+    credits = {id for id, text in english.items() if b"Cra Authors" in unpacked(text)}
     texts = 0
     for path in sorted(resources.glob("*.lproj/locale.pak")):
         pak = Pak(path)
@@ -75,15 +82,15 @@ def main(framework: pathlib.Path, icon: pathlib.Path) -> None:
                 subprocess.run(["sips", "-s", "format", "png", "-z", str(size), str(size), icon, "--out", out], check=True, capture_output=True)
             return out.read_bytes()
 
-        for path in [resources / name for name in ("chrome_100_percent.pak", "chrome_200_percent.pak", "resources.pak")]:
-            pak, before = Pak(path), pictures
-            for id, data in pak.resources.items():
-                if hashlib.sha1(data).hexdigest() in LOGOS:
-                    pak.resources[id] = draw(struct.unpack_from(">I", data, 16)[0])
-                    pictures += 1
-            if pictures == before:
-                sys.exit(f"Cra's logo is not in {path.name}. Has it changed? See LOGOS in {sys.argv[0]}")
+        for name, count in COUNTS.items():
+            pak = Pak(resources / name)
+            logos = [id for id, data in pak.resources.items() if hashlib.sha1(data).hexdigest() in LOGOS]
+            if len(logos) != count:
+                sys.exit(f"{name} has {len(logos)} pictures of Cra's logo, not {count}. Has it changed? See LOGOS in {__file__}")
+            for id in logos:
+                pak.resources[id] = draw(struct.unpack_from(">I", pak.resources[id], 16)[0])
             pak.write()
+            pictures += count
         (resources / "product_logo_32.png").write_bytes(draw(32))
 
     # macOS shows these in its settings for notifications.
@@ -98,4 +105,5 @@ def main(framework: pathlib.Path, icon: pathlib.Path) -> None:
     print(f"Named the engine: {texts} texts, {pictures} pictures")
 
 
-main(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))
+if __name__ == "__main__":
+    main(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))
