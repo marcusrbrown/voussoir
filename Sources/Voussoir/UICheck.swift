@@ -316,6 +316,17 @@ enum UICheck {
                 }
             }
 
+            // Chromium's own pages, with scripts/name-engine.py's texts and pictures.
+            model.open("chrome://settings/help")
+            check("the engine's pages have our name", await until { model.selectedTab?.title.contains("About Voussoir") == true }, model.selectedTab?.title)
+            _ = await painted(model.currentPage)
+            await picture("33-about")
+            model.closeSelected()
+            model.open("chrome://extensions")
+            _ = await painted(model.currentPage)
+            await picture("34-extensions")
+            model.closeSelected()
+
             var preferences = model.workspace.preferences
             preferences.searchTemplate = "\(origin)/search-%s"
             preferences.linkSpaceID = model.workspace.spaces[0].id
