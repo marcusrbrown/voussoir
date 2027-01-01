@@ -106,9 +106,10 @@ final class BrowserModel {
         return result
     }
 
-    /// Another window showed these tabs until now.
-    func noteUse(of tabs: [Tab]) {
-        edit { workspace in tabs.forEach { workspace.updateTab($0.id) { $0.lastActiveAt = .now } } }
+    /// Another window showed these tabs until now, and had `selected` in front.
+    func noteUse(of tabs: [Tab], selected: Tab.ID?) {
+        let now = Date.now
+        edit { workspace in tabs.forEach { tab in workspace.updateTab(tab.id) { $0.lastActiveAt = tab.id == selected ? now + 0.001 : now } } }
     }
 
     /// Another window changed the tabs.
@@ -226,12 +227,14 @@ final class BrowserModel {
         if !holdsControl() { switcher?.pick() }
     }
 
+    func stopSwitching() { endSwitching(to: nil) }
+
     private func endSwitching(to row: RecentRow?) {
         switcher?.end()
         switcher = nil
         guard let row, !row.tabs.contains(where: { $0.id == workspace.activeSpace.selectedTabID }) else { return }
-        // It can have been closed meanwhile.
-        if workspace.tab(row.target) != nil { select(row.target) }
+        // It can have been closed meanwhile, which a pinned one outlives.
+        if workspace.tab(row.target) != nil, !row.tabs.allSatisfy({ session.putAway.contains($0.id) }) { select(row.target) }
     }
 
     func step(by offset: Int) {

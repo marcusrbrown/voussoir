@@ -20,7 +20,8 @@ final class Session {
 
     /// Small pictures of the tabs used last, for the switcher. Only in memory.
     private(set) var pictures: [Tab.ID: CGImage] = [:]
-    /// Pinned tabs and favorites that the user has closed, and tabs an agent has opened, until the user goes to them.
+    /// Pinned tabs and favorites that the user has closed, and tabs an agent has opened, until the user goes to them. Forgotten when
+    /// the app quits.
     @ObservationIgnored var putAway: Set<Tab.ID> = []
 
     let favicons: FaviconStore
@@ -94,7 +95,7 @@ final class Session {
     func remove(_ window: BrowserModel) {
         windows.removeAll { $0 === window }
         for page in Array(pages.values) + glances.values where page.delegate === window { page.delegate = current }
-        current.noteUse(of: window.visibleTabs)
+        current.noteUse(of: window.visibleTabs, selected: window.workspace.activeSpace.selectedTabID)
         reconcile()
         scheduleSave()
     }

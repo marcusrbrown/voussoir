@@ -144,13 +144,53 @@ enum SwitcherCheck {
             // What another window still shows was not put away.
             let far = model.workspace.spaces.flatMap(\.today).flatMap(\.tabs).first { $0.title == "Page far" }!.id
             model.togglePin(far)
-            app.openNewWindow()
+            app.openNewWindow(inBackground: true)
             _ = await UICheck.until { app.windows.count == 2 }
             let second = app.windows[1].model
             second.select(far)
             model.select(far)
             model.close(far)
             check("a tab that another window shows stays", !model.session.putAway.contains(far) && second.selectedTab?.id == far, state())
+
+            // A window that closes had one pane of the split in front.
+            second.select(split.panes[1].id)
+            second.select(split.panes[0].id)
+            app.windows[1].window!.close()
+            _ = await UICheck.until { app.windows.count == 1 }
+            let row = model.workspace.recentRows(limit: 9).first { $0.id == split.id }
+            check("a closed window leaves the pane that was in front", row?.target == split.panes[0].id, row?.tabs.map(\.lastActiveAt))
+
+            // While Control is held.
+            for name in ["first", "second"] {
+                model.open("\(request.origin)/\(name)")
+                _ = await UICheck.until { title() == "Page \(name)" }
+            }
+            tab()
+            _ = await UICheck.until { model.switcher?.isShown == true }
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+            check("another window that takes the keys ends it", await UICheck.until { model.switcher == nil } && title() == "Page second", state())
+            letGo()
+            check("for good", title() == "Page second", state())
+
+            let front = model.selectedTab!.id
+            let pin = model.workspace.spaces.flatMap(\.pinned).flatMap(\.tabs).first { $0.title == "issues" }!.id
+            model.select(pin)
+            model.select(front)
+            tab()
+            let isOnPin = model.switcher?.rows[1].tabs.contains { $0.id == pin } == true
+            model.close(pin)
+            letGo()
+            check("a pinned tab closed meanwhile is not opened either", isOnPin && title() == "Page second" && model.pages[pin] == nil, state())
+
+            AccessibilityCheck.turnOn()
+            tab()
+            _ = await UICheck.until { model.switcher?.isShown == true }
+            main.layoutSubtreeIfNeeded()
+            let cards = AccessibilityCheck.tree(main, intoPages: false).first { $0.label == "Recent Tabs" }.map { AccessibilityCheck.tree($0.object).filter { $0.role == "AXButton" } } ?? []
+            let third = model.switcher?.rows[2]
+            check("the cards are buttons, and one is selected", cards.map(\.label) == model.switcher?.rows.map(\.name) && cards.map(\.isSelected) == [false, true, false, false, false], cards.map(\.line))
+            check("any of them can be pressed", cards.count > 2 && cards[2].press() && model.selectedTab?.id == third?.target && model.switcher == nil, state())
+            letGo()
             print("DONE failures=\(failures)")
             NSApp.terminate(nil)
         }

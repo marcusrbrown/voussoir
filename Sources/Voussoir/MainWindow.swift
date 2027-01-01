@@ -76,6 +76,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        model.stopSwitching()
         // The last normal window only hides, and is there again with a click in the Dock.
         guard let window, model.isPrivate || model.session.windows.count > 1 else { return }
         // Its tab stays, and must not take the next window that shows it to full screen.

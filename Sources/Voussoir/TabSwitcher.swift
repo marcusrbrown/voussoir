@@ -11,7 +11,7 @@ final class TabSwitcher {
     private(set) var isShown = false
     @ObservationIgnored private let finish: (RecentRow?) -> Void
     @ObservationIgnored private var monitor: Any?
-    @ObservationIgnored private var observer: NSObjectProtocol?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init(rows: [RecentRow], selection: Int, finish: @escaping (RecentRow?) -> Void) {
         (self.rows, self.selection, self.finish) = (rows, selection, finish)
@@ -19,8 +19,11 @@ final class TabSwitcher {
             guard let self else { return event }
             return takes(event) ? nil : event
         }
-        observer = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.finish(nil) }
+        // The keys are for another app or window now.
+        observers = [NSApplication.didResignActiveNotification, NSWindow.didResignKeyNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.finish(nil) }
+            }
         }
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(200))
@@ -33,16 +36,18 @@ final class TabSwitcher {
     /// Before it is let go, as the page has the keyboard and must have it back at once.
     func end() {
         monitor.map(NSEvent.removeMonitor)
-        observer.map(NotificationCenter.default.removeObserver)
-        (monitor, observer) = (nil, nil)
+        observers.forEach(NotificationCenter.default.removeObserver)
+        (monitor, observers) = (nil, [])
     }
 
-    func step(by offset: Int) {
-        selection = (selection + offset + rows.count) % rows.count
+    func step(by offset: Int) { choose((selection + offset + rows.count) % rows.count) }
+
+    func choose(_ index: Int) {
+        guard index != selection else { return }
+        selection = index
         if isShown { say() }
     }
 
-    func choose(_ index: Int) { selection = index }
     func pick() { finish(rows[selection]) }
 
     private func say() { announce(rows[selection].name) }
@@ -90,13 +95,12 @@ struct TabSwitcherView: View {
                 .surface(isSelected ? 0.14 : 0, radius: 10, isSelected: isSelected)
                 .contentShape(.rect)
                 .onContinuousHover { if case .active = $0, NSEvent.mouseLocation != restingPointer { switcher.choose(index) } }
-                .onTapGesture {
+                .activates {
                     switcher.choose(index)
                     switcher.pick()
                 }
-                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.name)
-                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .font(.system(size: 13))
