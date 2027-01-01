@@ -112,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let (workspace, views) = if case .workspace(let saved, let windows) = loaded { (saved, windows) } else { (Workspace.fresh(), []) }
         ChromiumPage.watchForCrashes()
+        LastInput.follow()
         let session = Session(paths: paths, blocksAds: workspace.blocksAds)
         self.session = session
         session.updater = Updater(source: .own, paths: paths)
@@ -151,7 +152,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 last?.window?.makeKeyAndOrderFront(nil)
             } else {
                 let opened = windows, input = UserInput()
-                LastInput.follow()
                 Task {
                     // One without a record of its place. One after another, as macOS refuses a second while it moves the first.
                     for controller in fullScreen where !controller.isInFullScreen { await controller.enterFullScreen() }
@@ -336,13 +336,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 enum LastInput {
     enum Kind { case click, middleClick, key }
 
-    /// The checks set their own.
-    static var value: (kind: Kind, hasCommand: Bool) = (.click, false)
+    private(set) static var kind = Kind.click
+    private(set) static var hasCommand = false
+    /// Whether the pointer has moved since.
+    private(set) static var hasMoved = false
     private static var monitor: Any?
 
     static func follow() {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .otherMouseDown, .keyDown]) { event in
-            value = (event.type == .keyDown ? .key : event.type == .otherMouseDown ? .middleClick : .click, event.modifierFlags.contains(.command))
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .otherMouseDown, .keyDown, .mouseMoved]) { event in
+            hasMoved = event.type == .mouseMoved
+            guard !hasMoved else { return event }
+            kind = event.type == .keyDown ? .key : event.type == .otherMouseDown ? .middleClick : .click
+            hasCommand = event.modifierFlags.contains(.command)
             return event
         }
     }

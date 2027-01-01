@@ -189,8 +189,7 @@ extension ChromiumPage: CraBrowserDelegate {
 
     /// The link that the user's last click or key was for, unless that asks for a tab, as with ⌘.
     private var usedLink: String {
-        let (kind, hasCommand) = LastInput.value
-        return hasCommand || kind == .middleClick || kind == .key && !link.isFocused ? "" : link.url
+        LastInput.hasCommand || LastInput.kind == .middleClick || LastInput.kind == .key && !link.isFocused ? "" : link.url
     }
 
     /// A Shift-click would open a window of its own, and other clicks can lead away from a pinned tab.
@@ -309,7 +308,7 @@ extension ChromiumPage: CraBrowserDelegate {
     func browser(_ browser: CraBrowser, didChangeCommittedLoad isCommitted: Bool) { if isCommitted { hasShownSomething = true } }
     func browser(_ browser: CraBrowser, didChangeStatusMessage message: String) {
         hoveredLink = message
-        link = (message, LastInput.value.kind == .key)
+        link = (message, LastInput.kind == .key && !LastInput.hasMoved)
     }
 
     func browser(_ browser: CraBrowser, didReportThemeColor hex: String) {}

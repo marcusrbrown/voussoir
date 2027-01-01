@@ -22,7 +22,7 @@ Each tab keeps its own. You can go to another tab and find it still open when yo
 
 A button that leads to another site, as many sign-in buttons do, opens in the tab itself. So does a link back to the site that you pinned.
 
-To have links in pinned tabs and favorites open like all others, turn off **Settings > General > Open links that leave a pinned tab over its page**.
+To have links in pinned tabs and favorites open like all others, turn off **Open links that leave a pinned tab over its page** in Settings (Command-Comma).
 
 ## Keyboard shortcuts
 
