@@ -71,10 +71,15 @@ protocol PageDelegate: AnyObject {
     func page(_ page: Page, popupFor url: String, inBackground: Bool) -> Page?
     /// The page's menu opens a link in a window of its own.
     func page(_ page: Page, opensWindow url: String, _ kind: LinkWindow)
+    /// The user clicked something that opens an address in the page itself or in a new tab. `link` is the one that was
+    /// clicked, if any. True shows the address over the page, which stays.
+    func page(_ page: Page, peeksAt url: String, from link: String, newTab: Bool) -> Bool
     /// Whether a page of this engine is right for an address.
     func page(_ page: Page, fits url: String) -> Bool
     /// The page stopped before an address that doesn't fit it. A page of the other engine takes its place.
     func page(_ page: Page, handsOff url: String)
+    /// The page has nothing to show, because its address turned out to be a file.
+    func pageBecameDownload(_ page: Page)
     /// The page closed itself.
     func pageDidClose(_ page: Page)
     /// Where the page's downloads are listed.

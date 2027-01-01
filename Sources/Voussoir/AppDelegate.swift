@@ -112,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let (workspace, views) = if case .workspace(let saved, let windows) = loaded { (saved, windows) } else { (Workspace.fresh(), []) }
         ChromiumPage.watchForCrashes()
+        LastInput.follow()
         let session = Session(paths: paths, blocksAds: workspace.blocksAds)
         self.session = session
         session.updater = Updater(source: .own, paths: paths)
@@ -328,6 +329,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+    }
+}
+
+/// What the user last did in any of our windows.
+enum LastInput {
+    enum Kind { case click, middleClick, key }
+
+    private(set) static var kind = Kind.click
+    private(set) static var hasCommand = false
+    /// Whether the pointer has moved since.
+    private(set) static var hasMoved = false
+    private static var monitor: Any?
+
+    static func follow() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .otherMouseDown, .keyDown, .mouseMoved]) { event in
+            hasMoved = event.type == .mouseMoved
+            guard !hasMoved else { return event }
+            kind = event.type == .keyDown ? .key : event.type == .otherMouseDown ? .middleClick : .click
+            hasCommand = event.modifierFlags.contains(.command)
+            return event
+        }
     }
 }
 

@@ -16,6 +16,9 @@ final class ChromiumPage: NSObject, Page {
     private(set) var isFullscreen = false
     private(set) var hasCrashed = false
     private(set) var hoveredLink = ""
+    /// The link under the pointer or with the focus, also while the page is out of sight.
+    @ObservationIgnored private var link = (url: "", isFocused: false)
+    @ObservationIgnored private var hasShownSomething = false
     private(set) var findResult: (active: Int, count: Int)?
 
     let profileID: String
@@ -184,13 +187,21 @@ extension ChromiumPage: CraBrowserDelegate {
         delegate?.page(self, opensWindow: url, kind == .incognito || browser.isIncognito ? .privately : kind == .new ? .new : .little)
     }
 
-    /// A Shift-click would open a window of its own.
+    /// The link that the user's last click or key was for, unless that asks for a tab, as with ⌘.
+    private var usedLink: String {
+        LastInput.hasCommand || LastInput.kind == .middleClick || LastInput.kind == .key && !link.isFocused ? "" : link.url
+    }
+
+    /// A Shift-click would open a window of its own, and other clicks can lead away from a pinned tab.
     func browser(_ browser: CraBrowser, opensPeekForURL url: String, shiftClick: Bool, newTab: Bool) -> Bool {
-        guard shiftClick else { return false }
+        guard shiftClick || delegate?.page(self, peeksAt: url, from: usedLink, newTab: newTab) == true else { return false }
         // From a glance it closes this page, which has to answer first.
         Task { delegate?.page(self, opensWindow: url, .glance) }
         return true
     }
+
+    /// A page that holds on to the one it opens needs that itself, as for signing in.
+    func browser(_ browser: CraBrowser, keepsOpenedPageForURL url: String) -> Bool { true }
 
     func browser(_ browser: CraBrowser, popupHostForURL url: String, inBackground background: Bool) -> CraBrowser? {
         (delegate?.page(self, popupFor: url, inBackground: background) as? ChromiumPage)?.browser
@@ -244,6 +255,7 @@ extension ChromiumPage: CraBrowserDelegate {
         @unknown default: return
         }
         // Before it has a place, as the page can close while the user picks one.
+        if info.state == .inProgress, Self.downloading[id] == nil, !hasShownSomething { Task { delegate?.pageBecameDownload(self) } }
         if info.state != .inProgress { Self.downloading[id] = nil } else if Self.downloading[id] == nil { Self.downloading[id] = (info.identifier, list, store, []) }
         guard !info.fullPath.isEmpty else { return }
         list.update(Download(id: id, file: URL(fileURLWithPath: info.fullPath), source: info.url, profileID: profileID, state: state))
@@ -293,7 +305,12 @@ extension ChromiumPage: CraBrowserDelegate {
         devToolsWindow = nil
     }
 
-    func browser(_ browser: CraBrowser, didChangeStatusMessage message: String) { hoveredLink = message }
+    func browser(_ browser: CraBrowser, didChangeCommittedLoad isCommitted: Bool) { if isCommitted { hasShownSomething = true } }
+    func browser(_ browser: CraBrowser, didChangeStatusMessage message: String) {
+        hoveredLink = message
+        link = (message, LastInput.kind == .key && !LastInput.hasMoved)
+    }
+
     func browser(_ browser: CraBrowser, didReportThemeColor hex: String) {}
     func browser(_ browser: CraBrowser, didCreateHostWindow window: NSWindow) {}
     func browser(_ browser: CraBrowser, devToolsPageBounds bounds: NSRect) {}

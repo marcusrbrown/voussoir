@@ -52,6 +52,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = body[100:]
         self.wfile.write(body)
 
+    def do_POST(self):
+        self.path = f"/posted {len(self.rfile.read(int(self.headers.get('Content-Length', 0))))} bytes"
+        self.do_GET()
+
     def log_message(self, *args):
         pass
 

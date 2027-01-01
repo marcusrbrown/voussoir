@@ -5,7 +5,7 @@ import VoussoirCore
 
 /// What scripts/check-app.sh asks for. In the environment, because AppKit and Chromium both open loose arguments as links.
 struct CheckRequest {
-    enum Kind: String { case engine, ui, accessibility, downloads, privateWindow = "private", windows, windowsAgain = "windows-again", fullScreen = "full-screen", fullScreenAgain = "full-screen-again", order = "window-order", orderAgain = "window-order-again", agents, acting = "agents-acting", blocker, streaming, loginSource = "login-source", logins, updates, updatesAgain = "updates-again" }
+    enum Kind: String { case engine, ui, peek, accessibility, downloads, privateWindow = "private", windows, windowsAgain = "windows-again", fullScreen = "full-screen", fullScreenAgain = "full-screen-again", order = "window-order", orderAgain = "window-order-again", agents, acting = "agents-acting", blocker, streaming, loginSource = "login-source", logins, updates, updatesAgain = "updates-again" }
     let kind: Kind
     /// Where scripts/check-server.py answers.
     let origin: String
@@ -114,8 +114,10 @@ private final class PopupHost: PageDelegate {
     func pageDidChange(_ page: Page) {}
     func page(_ page: Page, didLoadFavicon image: NSImage) {}
     func page(_ page: Page, opensTab url: String, inBackground: Bool) {}
+    func page(_ page: Page, peeksAt url: String, from link: String, newTab: Bool) -> Bool { false }
     func page(_ page: Page, fits url: String) -> Bool { true }
     func page(_ page: Page, handsOff url: String) {}
+    func pageBecameDownload(_ page: Page) {}
     func pageDidClose(_ page: Page) {}
     var downloads: Downloads { Downloads(file: nil) }
     func page(_ page: Page, opensWindow url: String, _ kind: LinkWindow) {}

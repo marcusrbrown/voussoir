@@ -11,7 +11,7 @@ The published engine carries Cra's team ID, bundle ID and Keychain item name ([0
 
 ## Daily comfort
 
-- Peek for links from pinned tabs, tab previews in the switcher
+- A switcher for recent tabs, with previews
 - In WebKit tabs: ad blocking, and logins brought over from the same profile
 - Memory and speed measured against Chrome on the same pages, then a budget in CI
 

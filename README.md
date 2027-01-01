@@ -14,7 +14,7 @@ A small, open-source, Mac-native browser to replace Arc. A voussoir is one of th
 - A command bar for addresses, searches, open tabs and the archive
 - Split view with resizable panes
 - A little window for links from other apps, and rules that send links to a space
-- Shift-click a link to look at it over the page you are on
+- Shift-click a link to look at it over the page you are on. Links that leave a pinned tab or favorite open that way by themselves, with a switch in Settings
 - Link addresses and tooltips under the pointer, with a switch in Settings
 - VoiceOver, Full Keyboard Access, and the macOS settings for contrast, transparency, motion and color
 - Settings for the search engine, archiving and link rules
@@ -27,6 +27,8 @@ A small, open-source, Mac-native browser to replace Arc. A voussoir is one of th
 - Downloads that go straight to the Downloads folder, in a list that is kept between launches
 - Updates that Voussoir builds itself, for copies built and signed on your Mac
 - Import of Arc's spaces, tabs, folders, splits, favorites, link rules and site icons, and in a signed build its logins, passwords, cards, history and site data
+
+[Using Voussoir](docs/guide.md) explains where links open and lists the keyboard shortcuts.
 
 Not yet: Touch ID passkeys, releases to download. [The roadmap](docs/roadmap.md) has the order.
 

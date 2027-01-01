@@ -148,6 +148,7 @@ extension LittleWindowController: PageDelegate {
         return host
     }
 
+    func page(_ page: Page, peeksAt url: String, from link: String, newTab: Bool) -> Bool { false }
     func page(_ page: Page, fits url: String) -> Bool { model.page(page, fits: url) }
 
     func page(_ page: Page, handsOff url: String) {
@@ -161,6 +162,7 @@ extension LittleWindowController: PageDelegate {
     }
 
     func pageDidClose(_ page: Page) { close() }
+    func pageBecameDownload(_ page: Page) { close() }
     var downloads: Downloads { model.downloads }
     func page(_ page: Page, opensWindow url: String, _ kind: LinkWindow) { model.page(page, opensWindow: url, kind) }
 }

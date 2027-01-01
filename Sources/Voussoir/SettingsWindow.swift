@@ -43,6 +43,7 @@ struct SettingsView: View {
                 SearchPicker(preferences: preferences)
                 Toggle("Block ads with uBlock Origin", isOn: Binding { model.workspace.blocksAds } set: { model.setBlocksAds($0) })
                 Toggle("Show tooltips and link addresses", isOn: preferences.showsTips)
+                Toggle("Open links that leave a pinned tab over its page", isOn: preferences.peeksFromPinned)
             }
             if let updater = session.updater { UpdateSection(updater: updater, isOn: preferences.updatesItself) }
             Section("Today tabs") {

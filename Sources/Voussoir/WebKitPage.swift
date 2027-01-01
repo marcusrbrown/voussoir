@@ -227,6 +227,10 @@ extension WebKitPage: WKNavigationDelegate {
             delegate?.page(self, opensTab: url.absoluteString, inBackground: !action.modifierFlags.contains(.shift))
             return .cancel
         }
+        if action.isPlainClick, action.targetFrame?.isMainFrame == true, delegate?.page(self, peeksAt: url.absoluteString, from: url.absoluteString, newTab: false) == true {
+            Task { delegate?.page(self, opensWindow: url.absoluteString, .glance) }
+            return .cancel
+        }
         return .allow
     }
 
@@ -283,6 +287,10 @@ extension WebKitPage: WKUIDelegate {
             Task { delegate?.page(self, opensWindow: url, .glance) }
             return nil
         }
+        if action.isPlainClick, delegate?.page(self, peeksAt: url, from: url, newTab: true) == true {
+            Task { delegate?.page(self, opensWindow: url, .glance) }
+            return nil
+        }
         if action.opensAsTab {
             delegate?.page(self, opensTab: url, inBackground: action.modifierFlags.contains(.command) && !action.modifierFlags.contains(.shift))
             return nil
@@ -335,6 +343,8 @@ extension WKNavigationAction {
     /// With ⌘ as well it is for a tab in front.
     fileprivate var isShiftClick: Bool { buttonNumber != 4 && modifierFlags.intersection([.shift, .command, .option]) == .shift }
 
+    fileprivate var isPlainClick: Bool { opensAsTab && isByUser && buttonNumber != 4 && !modifierFlags.contains(.command) }
+
     /// Scripts can click links too. Only WebKit's private word for it tells them from the user.
     fileprivate var isByUser: Bool { responds(to: Selector(("_isUserInitiated"))) && value(forKey: "_isUserInitiated") as? Bool == true }
 }
@@ -384,7 +394,9 @@ final class DownloadFollower: NSObject, WKDownloadDelegate {
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
         let name = URL(filePath: suggestedFilename).lastPathComponent
         // Always, because WebKit does not say whether the user or a script started it.
-        guard await page.ask("Download “\(name)”?", from: response.url?.host(), button: "Download") else { return nil }
+        let isWanted = await page.ask("Download “\(name)”?", from: response.url?.host(), button: "Download")
+        if page.web?.backForwardList.currentItem == nil { page.delegate?.pageBecameDownload(page) }
+        guard isWanted else { return nil }
         let file = Downloads.claim(name)
         item = Download(
             id: UUID().uuidString, file: file, source: response.url?.absoluteString, profileID: page.profileID, state: .running(fraction: nil))
