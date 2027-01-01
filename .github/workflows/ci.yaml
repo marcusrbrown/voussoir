@@ -49,7 +49,11 @@ jobs:
       - name: ✅ Test
         run: scripts/test.sh
 
-      - name: 🔧 Build app
+      - name: 🚀 Build release
+        # What the updater builds. The app checks need the debug build, which comes last and stays in place.
+        run: scripts/build-app.sh release
+
+      - name: 🔧 Build debug
         run: scripts/build-app.sh debug
 
       - name: ✅ Engine check
