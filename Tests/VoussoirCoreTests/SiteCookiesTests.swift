@@ -17,9 +17,10 @@ import Testing
 
     @Test func onlyTheSitesOwnCookiesGo() {
         let found = read(
-            cookie("whole", ".example.com"), cookie("page", "www.example.com"), cookie("bare", "example.com"), cookie("below", "api.example.com"),
+            cookie("whole", ".example.com"), cookie("page", "www.example.com"), cookie("bare", "example.com"), cookie("beside", "console.aws.example.com"),
             cookie("other", ".example.org"), cookie("lookalike", "notexample.com"), cookie("suffix", "com"))
-        #expect(found.map(\.name) == ["whole", "page", "bare", "below"])
+        #expect(found.map(\.name) == ["whole", "page", "bare"])
+        #expect(read(cookie("page", "www.example.com"), cookie("below", "api.example.com"), for: "https://example.com").map(\.name) == ["page"])
         // A player beside other things of the same company, and a name that many share.
         let player = read(cookie("whole", ".example.com"), cookie("bare", "example.com"), cookie("beside", "account.example.com"), for: "https://tv.example.com")
         #expect(player.map(\.name) == ["whole"])
@@ -39,6 +40,7 @@ import Testing
 
     @Test func oldAndPartitionedOnesStay() {
         #expect(read(cookie("old", ".example.com", ["expires": later - 60 * 86400]), cookie("part", ".example.com", ["partitionKey": ["topLevelSite": "https://example.org"]])).isEmpty)
+        #expect(read(cookie("opaque", ".example.com", ["partitionKeyOpaque": true]), cookie("nonce", ".example.com", ["partitionKeyOpaque": false])).isEmpty)
         #expect(SiteCookies.read([:], for: "https://example.com").isEmpty)
     }
 }

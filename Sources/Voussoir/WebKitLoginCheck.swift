@@ -26,8 +26,10 @@ enum WebKitLoginCheck {
             @MainActor func domains(_ profile: Profile.ID) async -> Set<String> { Set(await model.session.webKitStore(profile).httpCookieStore.allCookies().map(\.domain)) }
 
             // Two sites in one profile, and one in another profile, none of whose pages stays.
-            _ = await open("\(origin)/sign-in?as=home", in: home)
-            model.closeSelected()
+            for url in ["\(origin)/sign-in?as=home", "\(other)/sign-in?as=home"] {
+                _ = await open(url, in: home)
+                model.closeSelected()
+            }
             check("no page of that profile is left", !model.pages.values.contains { $0.profileID == home.profileID }, model.pages.values.map(\.profileID))
             _ = await open("\(origin)/sign-in?as=work", in: work)
             _ = await open("\(other)/sign-in", in: work)
@@ -46,6 +48,20 @@ enum WebKitLoginCheck {
             await model.copyLogin(asks: false)
             check("until the user asks for the other one", await UICheck.until { model.currentPage?.title == "Page cookies login=kept; session=kept" }, model.currentPage?.title)
 
+            // Where the page goes to sign the user in.
+            let player = model.currentPage
+            _ = try? await player?.evaluate("void (location.href = '\(origin)/cookies')")
+            _ = await UICheck.until { player?.title == "Page cookies none" }
+            check("the command is not for a site that Chromium draws", player is WebKitPage && !model.session.canCopyLogin(for: player!.url), player?.url)
+            await model.copyLogin(asks: false)
+            check("which gets nothing", await domains(work.profileID) == ["localhost"] && player?.title == "Page cookies none", player?.title)
+
+            // A login that is in WebKit before the first visit.
+            let early = HTTPCookie(properties: [.name: "login", .value: "early", .domain: "localhost", .path: "/"])!
+            await model.session.webKitStore(home.profileID).httpCookieStore.setCookie(early)
+            check("a login that was there first stays", await open("\(other)/cookies", in: home) == "WebKit: Page cookies login=early", model.currentPage?.title)
+            check("also when it comes while the other one is read", await !model.session.copyLogin(for: "\(other)/cookies", profileID: home.profileID, replaces: false), nil)
+
             // The choice of engine is for all profiles.
             _ = await open("\(origin)/start", in: work)
             model.switchEngine()
@@ -58,7 +74,7 @@ enum WebKitLoginCheck {
             check("a profile without a page gets its own login, also when its tab goes on to the site", tab?.title == "Page cookies login=home; session=kept", tab?.title)
             check("and no page stays for it", await UICheck.until { Engine.pageCount == pages }, "\(pages) before, \(Engine.pageCount) now")
 
-            app.openPrivateWindow("\(other)/cookies")
+            app.openPrivateWindow("\(other)/cookies", inBackground: true)
             @MainActor func hidden() -> Page? { app.privateWindows.first?.model.currentPage }
             _ = await UICheck.until(seconds: 20) { hidden()?.title.hasPrefix("Page cookies") == true }
             check("a private window gets none", hidden() is WebKitPage && hidden()?.title == "Page cookies none", hidden()?.title)
