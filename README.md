@@ -12,6 +12,7 @@ A small, open-source, Mac-native browser to replace Arc. A voussoir is one of th
 - Spaces, each with its own profile (logins, cookies, extensions), color and icon
 - Favorites, pinned tabs, nested folders, and Today tabs that archive themselves
 - A command bar for addresses, searches, open tabs and the archive
+- Control-Tab goes back to the tab you came from. With Control held, it shows the last five, from all spaces
 - Split view with resizable panes
 - A little window for links from other apps, and rules that send links to a space
 - Shift-click a link to look at it over the page you are on. Links that leave a pinned tab or favorite open that way by themselves, with a switch in Settings

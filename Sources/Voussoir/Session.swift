@@ -18,6 +18,12 @@ final class Session {
     /// The open windows, in the order they were used. The last normal one stays when it is closed, out of sight.
     private(set) var windows: [BrowserModel] = []
 
+    /// Small pictures of the tabs used last, for the switcher. Only in memory.
+    private(set) var pictures: [Tab.ID: CGImage] = [:]
+    /// Pinned tabs and favorites that the user has closed, and tabs an agent has opened, until the user goes to them. Forgotten when
+    /// the app quits.
+    @ObservationIgnored var putAway: Set<Tab.ID> = []
+
     let favicons: FaviconStore
     let extensions: Extensions
     let downloads: Downloads
@@ -89,6 +95,7 @@ final class Session {
     func remove(_ window: BrowserModel) {
         windows.removeAll { $0 === window }
         for page in Array(pages.values) + glances.values where page.delegate === window { page.delegate = current }
+        current.noteUse(of: window.visibleTabs, selected: window.workspace.activeSpace.selectedTabID)
         reconcile()
         scheduleSave()
     }
@@ -117,6 +124,7 @@ final class Session {
         // The window used last goes last, so it ends up with a page that several show.
         for window in windows {
             for tab in window.visibleTabs {
+                putAway.remove(tab.id)
                 glances[tab.id]?.delegate = window
                 if let page = pages[tab.id] { page.delegate = window }
                 else { pages[tab.id] = makePage(url: tab.url, profileID: workspace.profileID(of: tab.id)!, for: window) }
@@ -145,6 +153,28 @@ final class Session {
 
     func id(of page: Page) -> Tab.ID? { pages.first { $0.value === page }?.key }
 
+    /// Keeps what a page looks like, if it can be seen.
+    func takePicture(of id: Tab.ID) {
+        // A page that is only starting to load is blank.
+        guard let page = pages[id], !page.isLoading || pictures[id] != nil, !page.hasCrashed else { return }
+        Task {
+            guard pages[id] === page, let picture = await page.picture().flatMap(Self.small), pages[id] === page else { return }
+            pictures[id] = picture
+            let recent = Set(current.workspace.recentRows(limit: 8, without: putAway).flatMap(\.tabs).map(\.id))
+            if pictures.keys.contains(where: { !recent.contains($0) }) { pictures = pictures.filter { recent.contains($0.key) } }
+        }
+    }
+
+    /// The top left of a picture, as large as a card shows it.
+    private static func small(_ picture: CGImage) -> CGImage? {
+        guard picture.width > 0, picture.height > 0 else { return nil }
+        let width = CGFloat(picture.width), height = CGFloat(picture.height), scale = max(320 / width, 214 / height)
+        let context = CGContext(data: nil, width: 320, height: 214, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.interpolationQuality = .high
+        context?.draw(picture, in: CGRect(x: 0, y: 214 - height * scale, width: width * scale, height: height * scale))
+        return context?.makeImage()
+    }
+
     /// The tab whose page has this one over it.
     func opener(of glance: Page) -> Tab.ID? { glances.first { $0.value === glance }?.key }
 
@@ -161,6 +191,7 @@ final class Session {
     /// `keepsGlance`: the tab only gets another page, and the user may be typing in the glance over it.
     func unload(_ id: Tab.ID, keepsGlance: Bool = false) {
         if !keepsGlance { setGlance(nil, over: id) }
+        pictures[id] = nil
         guard let page = pages.removeValue(forKey: id) else { return }
         page.delegate = nil
         page.close()

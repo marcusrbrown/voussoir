@@ -161,6 +161,9 @@ enum Menus {
             system("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])
         menu("Tabs", [
+            command("Recent Tabs", "\t", .control) { if LittleWindowController.key == nil { model.switchTab(by: 1) } },
+            command("Recent Tabs Backwards", "\t", [.control, .shift]) { if LittleWindowController.key == nil { model.switchTab(by: -1) } },
+            .separator(),
             command("Next Tab", down, [.command, .option]) { model.step(by: 1) },
             command("Previous Tab", up, [.command, .option]) { model.step(by: -1) },
             .separator(),
