@@ -333,8 +333,16 @@ enum PermissionPrompt {
         let alert = NSAlert()
         alert.messageText = "\(URL(string: origin)?.host() ?? origin) wants to \(known.isEmpty ? "use a protected feature" : known.formatted())"
         alert.addButton(withTitle: "Don't Allow")
-        alert.addButton(withTitle: "Allow")
+        // Not at once: a page can ask just as the user clicks where Allow then is.
+        let allow = alert.addButton(withTitle: "Allow")
+        allow.isEnabled = false
         guard let window else { return completion(false) }
         alert.beginSheetModal(for: window) { completion($0 == .alertSecondButtonReturn) }
+        Task {
+            // Behind another sheet, it is not on screen yet.
+            while !alert.window.isVisible, window.sheets.contains(alert.window) { try? await Task.sleep(for: .milliseconds(50)) }
+            try? await Task.sleep(for: .milliseconds(500))
+            allow.isEnabled = true
+        }
     }
 }

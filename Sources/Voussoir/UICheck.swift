@@ -352,6 +352,28 @@ enum UICheck {
             model.closeSelected()
             check("and is gone once closed", await until { fragile == nil })
 
+            // A page's request for a permission.
+            var allowed: Bool?
+            @MainActor func button(_ title: String, in view: NSView?) -> NSButton? {
+                if let button = view as? NSButton, button.title == title { return button }
+                return view?.subviews.compactMap { button(title, in: $0) }.first
+            }
+            @MainActor func ask() async -> NSWindow? {
+                allowed = nil
+                PermissionPrompt.ask(origin: origin, kinds: 8, over: app.mainWindow) { allowed = $0 }
+                _ = await until { app.mainWindow!.attachedSheet != nil }
+                return app.mainWindow!.attachedSheet
+            }
+            let allow = button("Allow", in: await ask()?.contentView)
+            allow?.performClick(nil)
+            try? await Task.sleep(for: .milliseconds(100))
+            check("a permission can't be allowed the moment it is asked for", allow != nil && allowed == nil && app.mainWindow!.attachedSheet != nil, [allow as Any, allowed as Any])
+            _ = await until { allow?.isEnabled == true }
+            allow?.performClick(nil)
+            check("but soon after", await until { allowed == true && app.mainWindow!.attachedSheet == nil }, allowed)
+            button("Don't Allow", in: await ask()?.contentView)?.performClick(nil)
+            check("and refused at once", await until { allowed == false && app.mainWindow!.attachedSheet == nil }, allowed)
+
             await checkEngines(model: model, origin: origin, folder: folder, check: check, picture: picture)
 
             let arc = folder.appending(path: "arc", directoryHint: .isDirectory)
